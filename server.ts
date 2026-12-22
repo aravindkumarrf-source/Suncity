@@ -123,6 +123,7 @@ async function startServer() {
           health: clampNumber(parsed.health, 0, 200, 100),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
+          isFounder: Boolean(parsed.isFounder),
           updatedAt: Date.now(),
         };
         const alreadyJoined = players.has(id);
@@ -162,6 +163,7 @@ async function startServer() {
           health: clampNumber(parsed.health, 0, 200, current.health),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
+          isFounder: typeof parsed.isFounder === 'boolean' ? parsed.isFounder : Boolean(current.isFounder),
           updatedAt: Date.now(),
         };
         players.set(id, next);

@@ -213,6 +213,7 @@ export class SunlineEngine {
   private escapesCompleted = 0;
   private preferredVehicle: VehicleId = 'coupe';
   private preferredPaint = '#C83E2B';
+  private isFounder = false;
 
   // Session run stats
   private sessionCash = 0;
@@ -304,6 +305,7 @@ export class SunlineEngine {
     escapesCompleted: number;
     selectedVehicle: VehicleId;
     selectedPaint: string;
+    isFounder?: boolean;
   }) {
     this.playerName = opts.name;
     this.cash = opts.cash;
@@ -313,6 +315,7 @@ export class SunlineEngine {
     this.escapesCompleted = opts.escapesCompleted;
     this.preferredVehicle = opts.selectedVehicle;
     this.preferredPaint = opts.selectedPaint;
+    this.isFounder = Boolean(opts.isFounder);
 
     // Update starter vehicle look if player hasn't stolen a different car yet
     const starter = this.vehicles.find((v) => v.id === 'player-garage-car');
@@ -341,6 +344,7 @@ export class SunlineEngine {
         health: this.playerHealth,
         carryingLoot: this.carryingLoot,
         isBoosting: false,
+        isFounder: this.isFounder,
       });
     }
   }
@@ -669,6 +673,7 @@ export class SunlineEngine {
           health: this.playerHealth,
           carryingLoot: this.carryingLoot,
           isBoosting: false,
+          isFounder: this.isFounder,
         });
       };
 
@@ -1246,6 +1251,7 @@ export class SunlineEngine {
         health: Math.round(this.playerHealth),
         carryingLoot: this.carryingLoot,
         isBoosting,
+        isFounder: this.isFounder,
       });
     }
 
@@ -1728,15 +1734,22 @@ export class SunlineEngine {
       } else {
         this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, '#38BDF8', rp.ra);
       }
-      // Crisp floating player tag
-      ctx.fillStyle = 'rgba(11, 15, 20, 0.78)';
+      // Crisp floating player tag (Gold Founder Crest for lifetime owners)
       ctx.font = '600 11px Manrope, sans-serif';
-      const label = rp.name;
+      const label = rp.isFounder ? `★ ${rp.name}` : rp.name;
       const tw = ctx.measureText(label).width;
-      ctx.fillRect(rp.rx - tw / 2 - 5, rp.ry - 42, tw + 10, 17);
-      ctx.fillStyle = '#F1F5F9';
+      const tagX = rp.rx - tw / 2 - 6;
+      const tagY = rp.ry - 42;
+      ctx.fillStyle = rp.isFounder ? 'rgba(18, 16, 10, 0.9)' : 'rgba(11, 15, 20, 0.78)';
+      ctx.fillRect(tagX, tagY, tw + 12, 18);
+      if (rp.isFounder) {
+        ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tagX, tagY, tw + 12, 18);
+      }
+      ctx.fillStyle = rp.isFounder ? '#F3DF9A' : '#F1F5F9';
       ctx.textAlign = 'center';
-      ctx.fillText(label, rp.rx, rp.ry - 30);
+      ctx.fillText(label, rp.rx, rp.ry - 29);
     }
 
     // All Vehicles

@@ -99,7 +99,7 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
 
 export const VEHICLE_ORDER: VehicleId[] = ['coupe', 'muscle', 'roadster', 'interceptor', 'supercar'];
 
-export const PAINT_SWATCHES: { name: string; hex: string }[] = [
+export const PAINT_SWATCHES: { name: string; hex: string; founderOnly?: boolean }[] = [
   { name: 'Sunset Crimson', hex: '#C83E2B' },
   { name: 'Blaze Orange', hex: '#E85D2A' },
   { name: 'Amber Gold', hex: '#D97706' },
@@ -108,6 +108,8 @@ export const PAINT_SWATCHES: { name: string; hex: string }[] = [
   { name: 'Midnight Slate', hex: '#2A3342' },
   { name: 'Ivory Pearl', hex: '#D8DEE6' },
   { name: 'Burgundy Wine', hex: '#7A2334' },
+  { name: 'Obsidian Gold (Founder)', hex: '#D4AF37', founderOnly: true },
+  { name: 'Champagne Satin (Founder)', hex: '#E6D3A3', founderOnly: true },
 ];
 
 export interface PlayerProfile {
@@ -134,16 +136,16 @@ export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 
 export const TRIAL_PERKS: string[] = [
-  '1 full hour (60 minutes) of online Sunline City gameplay',
-  'Real-time multiplayer lobby with keyboard & joystick controls',
-  'Live session timer — upgrade anytime to keep your progress',
+  '60-minute private test drive across Sunline City',
+  'Live multiplayer lobby with keyboard & joystick controls',
+  'Upgrade to Founders Edition anytime and keep your garage',
 ];
 
 export const FULL_GAME_PERKS: string[] = [
-  'Unlimited lifetime access across all four coastal districts',
-  'Real-time online multiplayer lobby with live player tracking',
-  'Keyboard, USB/Bluetooth controller, and touch joystick support',
-  'Cloud saves, garage unlocks, run history & global leaderboard',
+  'Lifetime Founders Edition ownership across every device',
+  'Numbered Black & Gold Membership Card (download & share)',
+  'Gold Founder Crest above your car & on the leaderboard',
+  'Exclusive Obsidian Gold & Champagne Satin garage finishes',
 ];
 
 export type OrderSettlementStatus =
@@ -240,6 +242,7 @@ export interface RemotePlayerState {
   health: number;
   carryingLoot: boolean;
   isBoosting: boolean;
+  isFounder?: boolean;
   updatedAt: number;
 }
 
@@ -392,6 +395,7 @@ export interface ClientToServerMessage {
   health?: number;
   carryingLoot?: boolean;
   isBoosting?: boolean;
+  isFounder?: boolean;
   text?: string;
 }
 

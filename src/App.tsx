@@ -27,6 +27,7 @@ import {
   GAME_PRICE_INR,
   GAME_TASKS,
   GAME_TRIAL_PRICE_INR,
+  PAINT_SWATCHES,
   SELLER_PAYOUT_EMAIL,
   VEHICLE_SPECS,
   type ControlUsed,
@@ -496,6 +497,7 @@ function MainApp() {
         escapesCompleted: profile.escapesCompleted,
         selectedVehicle: profile.selectedVehicle,
         selectedPaint: profile.selectedPaint,
+        isFounder: license?.edition === 'full',
       });
     } else {
       engineRef.current.setPlayerIdentity({
@@ -507,9 +509,10 @@ function MainApp() {
         escapesCompleted: 0,
         selectedVehicle: localVehicle,
         selectedPaint: localPaint,
+        isFounder: false,
       });
     }
-  }, [profile, localCash, localVehicle, localPaint]);
+  }, [profile, license, localCash, localVehicle, localPaint]);
 
   const handleSignIn = async () => {
     setAuthBusy(true);
@@ -697,6 +700,13 @@ function MainApp() {
   };
 
   const handleSelectPaint = async (hex: string) => {
+    const swatch = PAINT_SWATCHES.find((s) => s.hex.toLowerCase() === hex.toLowerCase());
+    if (swatch?.founderOnly && license?.edition !== 'full') {
+      setPurchasePlan('full');
+      setPurchaseError('');
+      setPurchaseOpen(true);
+      return;
+    }
     if (profile) {
       const nextProfile: PlayerProfile = { ...profile, selectedPaint: hex };
       setProfile(nextProfile);

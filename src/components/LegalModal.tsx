@@ -98,6 +98,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                   <li><strong className="text-[#CBD5E1]">Gameplay records:</strong> Unlocked vehicles, in-game cash, heist stats, scores, and run history stored in Firebase Firestore for your profile and leaderboard.</li>
                   <li><strong className="text-[#CBD5E1]">Payment verification proof:</strong> When you buy a game pass via UPI, we store the order code, selected plan, amount, and the UTR reference ID you submit so the store owner can activate your pass. We never see or store your bank account number, UPI PIN, or card details.</li>
                   <li><strong className="text-[#CBD5E1]">Local browser storage:</strong> Task progress and controller preferences are stored in your browser&apos;s local storage for faster loading.</li>
+                  <li><strong className="text-[#CBD5E1]">Usage analytics:</strong> We use Google Analytics to measure aggregate website visits, device types, and ad performance (such as page views and traffic sources).</li>
                 </ul>
               </div>
               <div className="space-y-1.5">

@@ -182,21 +182,21 @@ export function PurchaseModal({
             className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F5F9]"
           >
             {isFullOwned
-              ? 'Your Game License'
+              ? 'Founding Owner Verified'
               : isTrialExpired
-              ? '1-Hour Trial Ended'
+              ? 'Test Drive Complete'
               : isTrialOwned
-              ? 'Active 1-Hour Trial'
-              : 'Pay via UPI & Play'}
+              ? 'Private Test Drive Active'
+              : 'Claim Your Membership'}
           </h2>
           <p className="text-sm text-[#9AA7B8] mt-1">
             {isFullOwned
-              ? 'Your Gmail account owns lifetime access and is unlocked to play.'
+              ? 'Your Gmail account holds lifetime Founders Edition ownership.'
               : isTrialExpired
-              ? `Your ₹${GAME_TRIAL_PRICE_INR} trial hour is complete. Pay ₹${GAME_PRICE_INR} via UPI to unlock lifetime access.`
+              ? `Your ₹${GAME_TRIAL_PRICE_INR} test drive is complete. Claim Founders Edition (₹${GAME_PRICE_INR}) for lifetime ownership.`
               : isTrialOwned
-              ? `${formatTimer(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR} trial. Upgrade anytime for unlimited play.`
-              : `Pay directly with Paytm, PhonePe, or Google Pay (₹${GAME_TRIAL_PRICE_INR} trial or ₹${GAME_PRICE_INR} full game).`}
+              ? `${formatTimer(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR} test drive. Upgrade anytime to Founders Edition.`
+              : `Private Test Drive (₹${GAME_TRIAL_PRICE_INR}) or Founders Edition Lifetime Ownership (₹${GAME_PRICE_INR}) via UPI.`}
           </p>
         </div>
 
@@ -321,12 +321,12 @@ export function PurchaseModal({
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-display text-xl font-bold text-[#F1F5F9]">1-Hour Trial</span>
-                      <span className="font-mono-num text-base font-semibold text-[#E5A93B]">
+                      <span className="font-display text-xl font-bold text-[#F1F5F9]">Test Drive</span>
+                      <span className="font-mono-num text-base font-semibold text-[#F1F5F9]">
                         ₹{GAME_TRIAL_PRICE_INR}
                       </span>
                     </div>
-                    <p className="text-xs text-[#9AA7B8] mt-1">60 minutes of online play</p>
+                    <p className="text-xs text-[#9AA7B8] mt-1">60-minute private session</p>
                   </button>
                 )}
                 <button
@@ -336,17 +336,17 @@ export function PurchaseModal({
                     isTrialOwned ? 'sm:col-span-2' : ''
                   } ${
                     selected === 'full'
-                      ? 'bg-[#18212D] border-[#E85D2A]'
-                      : 'bg-[#0B0F14]/50 border-white/10 hover:border-white/25'
+                      ? 'bg-[#171A21] border-[#D4AF37]'
+                      : 'bg-[#0B0F14]/50 border-white/10 hover:border-[#D4AF37]/50'
                   }`}
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-display text-xl font-bold text-[#F1F5F9]">Full Game</span>
-                    <span className="font-mono-num text-base font-semibold text-[#E5A93B]">
+                    <span className="font-display text-xl font-bold text-[#F3DF9A]">Founders Edition</span>
+                    <span className="font-mono-num text-base font-semibold text-[#F3DF9A]">
                       ₹{GAME_PRICE_INR}
                     </span>
                   </div>
-                  <p className="text-xs text-[#9AA7B8] mt-1">One-time payment · Lifetime access</p>
+                  <p className="text-xs text-[#9AA7B8] mt-1">Lifetime ownership · Gold Card &amp; Badge</p>
                 </button>
               </div>
 

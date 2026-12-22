@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Check,
   CheckCircle2,
+  Crown,
   Gamepad2,
   Keyboard,
   Lock,
@@ -34,6 +35,7 @@ import {
 } from '../game/types';
 import type { GamepadDiagnostics } from '../game/inputManager';
 import type { LegalPageKey } from './LegalModal';
+import { FounderCard } from './FounderCard';
 
 const IMG_GARAGE = '/src/assets/images/sunline_card_garage_1797870178261.jpg';
 const IMG_DISTRICTS = '/src/assets/images/sunline_card_districts_1797870178336.jpg';
@@ -231,43 +233,59 @@ export function WebsiteSections({
 
   return (
     <div className="bg-[#0B0F14] text-[#F1F5F9]">
-      {/* Section 0: Buy 1-Hour Trial (Rs 137) or Full Game (Rs 791) */}
+      {/* Section 0: Private Test Drive (Rs 137) or Founders Edition (Rs 791) */}
       <section id="buy" className="max-w-6xl mx-auto px-6 py-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-mono-num uppercase tracking-wider text-[#D4AF37] mb-2">
+              <Crown className="w-3.5 h-3.5" />
+              Sunline City Founders Club
+            </div>
             <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              Choose Your Access Pass
+              Claim Lifetime Ownership
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
-              Try Sunline City for 1 hour at ₹{GAME_TRIAL_PRICE_INR} or unlock unlimited lifetime access for ₹{GAME_PRICE_INR} with your Gmail account. Payment confirmation within 3 minutes via UPI.
+              Take a 1-hour private test drive for ₹{GAME_TRIAL_PRICE_INR}, or join the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} with your Black &amp; Gold membership card and exclusive finishes. Concierge confirmation within 3 minutes via UPI.
             </p>
           </div>
           {license && (
             <div className="text-right shrink-0">
-              <div className="text-xs text-[#9AA7B8]">Current Access</div>
+              <div className="text-xs text-[#9AA7B8]">Membership Status</div>
               <div
                 className={`text-sm font-semibold tabular-nums ${
-                  isFullOwned || isTrialActive ? 'text-[#34D399]' : 'text-[#E85D2A]'
+                  isFullOwned ? 'text-[#F3DF9A]' : isTrialActive ? 'text-[#34D399]' : 'text-[#E85D2A]'
                 }`}
               >
                 {isFullOwned
-                  ? `Full Game · ${license.orderCode}`
+                  ? `Founding Owner · ${license.orderCode}`
                   : isTrialActive
-                  ? `1-Hr Trial · ${formatTrial(trialRemainingSec ?? 0)} left`
-                  : 'Trial Expired — Upgrade'}
+                  ? `Test Drive · ${formatTrial(trialRemainingSec ?? 0)} left`
+                  : 'Test Drive Complete'}
               </div>
             </div>
           )}
         </div>
 
+        {isFullOwned && license && (
+          <div className="mb-8">
+            <FounderCard
+              ownerName={profile?.displayName || license.email.split('@')[0] || 'Founding Owner'}
+              license={license}
+            />
+          </div>
+        )}
+
         <div className="grid md:grid-cols-2 gap-6 items-stretch">
-          {/* 1-Hour Trial Pass (Rs 137) */}
+          {/* 1-Hour Private Test Drive (Rs 137) */}
           <div className="bg-[#121821] border border-white/10 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">
-                <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">1-Hour Trial Pass</h3>
+                <div>
+                  <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#9AA7B8]">1-Hour Trial</div>
+                  <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">Private Test Drive</h3>
+                </div>
                 <div className="text-right shrink-0">
-                  <span className="font-mono-num text-3xl font-semibold text-[#E5A93B]">₹{GAME_TRIAL_PRICE_INR}</span>
+                  <span className="font-mono-num text-3xl font-semibold text-[#F1F5F9]">₹{GAME_TRIAL_PRICE_INR}</span>
                   <div className="text-[11px] text-[#9AA7B8]">60 minutes</div>
                 </div>
               </div>
@@ -283,7 +301,7 @@ export function WebsiteSections({
 
             {isFullOwned ? (
               <div className="w-full py-3 text-center text-xs font-medium text-[#9AA7B8] border border-white/8 rounded-md">
-                Included in Full Game
+                Included in Founders Edition
               </div>
             ) : isTrialActive ? (
               <button
@@ -291,11 +309,11 @@ export function WebsiteSections({
                 onClick={() => onLaunchGame(false)}
                 className="w-full py-3 bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] text-sm font-semibold rounded-md transition-colors whitespace-nowrap tabular-nums"
               >
-                Resume Trial ({formatTrial(trialRemainingSec ?? 0)} left)
+                Resume Test Drive ({formatTrial(trialRemainingSec ?? 0)} left)
               </button>
             ) : isTrialOwned ? (
               <div className="w-full py-3 text-center text-xs font-medium text-[#E85D2A] border border-[#E85D2A]/40 rounded-md">
-                1-Hour Trial Used
+                Private Test Drive Used
               </div>
             ) : (
               <button
@@ -303,25 +321,31 @@ export function WebsiteSections({
                 onClick={() => onOpenPurchase('trial')}
                 className="w-full py-3 bg-[#F1F5F9] hover:bg-white text-[#0B0F14] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
               >
-                Start 1-Hour Trial (₹{GAME_TRIAL_PRICE_INR})
+                Book 1-Hour Test Drive (₹{GAME_TRIAL_PRICE_INR})
               </button>
             )}
           </div>
 
-          {/* Full Game Lifetime (Rs 791) */}
-          <div className="bg-[#151D28] border border-[#E85D2A]/60 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
+          {/* Founders Edition Lifetime Ownership (Rs 791) */}
+          <div className="relative overflow-hidden bg-gradient-to-br from-[#12161E] via-[#171A21] to-[#0D1016] border border-[#D4AF37]/60 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">
-                <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">Full Game</h3>
+                <div>
+                  <div className="inline-flex items-center gap-1 text-[11px] font-mono-num uppercase tracking-wider text-[#F3DF9A]">
+                    <Crown className="w-3 h-3 text-[#D4AF37]" />
+                    Signature Ownership
+                  </div>
+                  <h3 className="font-display text-3xl font-bold text-[#F8FAFC]">Founders Edition</h3>
+                </div>
                 <div className="text-right shrink-0">
-                  <span className="font-mono-num text-3xl font-semibold text-[#E5A93B]">₹{GAME_PRICE_INR}</span>
-                  <div className="text-[11px] text-[#9AA7B8]">One-time lifetime</div>
+                  <span className="font-mono-num text-3xl font-semibold text-[#F3DF9A]">₹{GAME_PRICE_INR}</span>
+                  <div className="text-[11px] text-[#D4AF37]">One-time lifetime</div>
                 </div>
               </div>
-              <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
+              <ul className="space-y-2.5 text-sm text-[#E2E8F0]">
                 {FULL_GAME_PERKS.map((perk) => (
                   <li key={perk} className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                    <Crown className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
                     <span>{perk}</span>
                   </li>
                 ))}
@@ -332,17 +356,19 @@ export function WebsiteSections({
               <button
                 type="button"
                 onClick={() => onLaunchGame(false)}
-                className="w-full py-3 bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+                className="w-full py-3 bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[#F3DF9A] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
               >
-                Owned — Play Online
+                Founding Owner — Enter City
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => onOpenPurchase('full')}
-                className="w-full py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+                className="w-full py-3 bg-gradient-to-r from-[#D4AF37] to-[#E5A93B] hover:from-[#E5C14F] hover:to-[#F3DF9A] text-[#0B0F14] text-sm font-bold rounded-md transition-colors whitespace-nowrap"
               >
-                {isTrialOwned ? `Upgrade to Full Game (₹${GAME_PRICE_INR})` : `Buy Full Game (₹${GAME_PRICE_INR})`}
+                {isTrialOwned
+                  ? `Claim Founders Edition (₹${GAME_PRICE_INR})`
+                  : `Claim Founders Edition (₹${GAME_PRICE_INR})`}
               </button>
             )}
           </div>
@@ -764,22 +790,38 @@ export function WebsiteSections({
 
               {/* Paint Swatches */}
               <div className="pt-2 border-t border-white/8">
-                <div className="text-xs text-[#9AA7B8] mb-2.5">Paint Finish</div>
+                <div className="flex items-center justify-between gap-2 mb-2.5">
+                  <span className="text-xs text-[#9AA7B8]">Paint Finish</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#D4AF37]">
+                    <Crown className="w-3 h-3" />
+                    {isFullOwned ? 'Founder Finishes Unlocked' : 'Gold Finishes: Founders Only'}
+                  </span>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   {PAINT_SWATCHES.map((sw) => {
                     const active = selectedPaint.toLowerCase() === sw.hex.toLowerCase();
+                    const locked = Boolean(sw.founderOnly && !isFullOwned);
                     return (
                       <button
                         key={sw.hex}
                         type="button"
                         onClick={() => onSelectPaint(sw.hex)}
-                        title={sw.name}
-                        className={`w-7 h-7 rounded-full border-2 transition-transform ${
-                          active ? 'border-white scale-110' : 'border-white/15 hover:scale-105'
+                        title={locked ? `${sw.name} — Unlock with Founders Edition` : sw.name}
+                        className={`relative w-7 h-7 rounded-full border-2 transition-transform flex items-center justify-center ${
+                          active
+                            ? 'border-white scale-110'
+                            : sw.founderOnly
+                            ? 'border-[#D4AF37]/80 hover:scale-105'
+                            : 'border-white/15 hover:scale-105'
                         }`}
                         style={{ backgroundColor: sw.hex }}
                         aria-label={`Select paint ${sw.name}`}
-                      />
+                      >
+                        {locked && <Lock className="w-3 h-3 text-[#0B0F14] drop-shadow" />}
+                        {sw.founderOnly && !locked && (
+                          <Crown className="w-3 h-3 text-[#0B0F14]/80" />
+                        )}
+                      </button>
                     );
                   })}
                 </div>
@@ -1112,8 +1154,19 @@ export function WebsiteSections({
                       return (
                         <tr key={row.uid} className={isMe ? 'bg-[#E85D2A]/10' : ''}>
                           <td className="py-3 px-4 font-mono-num text-[#9AA7B8]">{idx + 1}</td>
-                          <td className="py-3 px-4 font-medium text-[#F1F5F9] max-w-[180px] truncate">
-                            {row.displayName}
+                          <td className="py-3 px-4 font-medium text-[#F1F5F9] max-w-[200px]">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="truncate">{row.displayName}</span>
+                              {isMe && isFullOwned && (
+                                <span
+                                  title="Founding Owner"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-mono-num uppercase tracking-wide text-[#F3DF9A] border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-1.5 py-0.5 rounded shrink-0"
+                                >
+                                  <Crown className="w-2.5 h-2.5 text-[#D4AF37]" />
+                                  Owner
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-3 px-4 text-[#9AA7B8] whitespace-nowrap">
                             {VEHICLE_SPECS[row.selectedVehicle]?.name ?? 'Solstice GT'}
