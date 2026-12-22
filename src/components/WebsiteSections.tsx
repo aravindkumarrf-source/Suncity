@@ -33,6 +33,7 @@ import {
   type VehicleId,
 } from '../game/types';
 import type { GamepadDiagnostics } from '../game/inputManager';
+import type { LegalPageKey } from './LegalModal';
 
 const IMG_GARAGE = '/src/assets/images/sunline_card_garage_1797870178261.jpg';
 const IMG_DISTRICTS = '/src/assets/images/sunline_card_districts_1797870178336.jpg';
@@ -129,6 +130,7 @@ interface WebsiteSectionsProps {
   taskStats: TaskProgressStats;
   claimedTaskIds: string[];
   onClaimTask: (taskId: string) => void;
+  onOpenLegal: (page: LegalPageKey) => void;
 }
 
 export function WebsiteSections({
@@ -169,6 +171,7 @@ export function WebsiteSections({
   taskStats,
   claimedTaskIds,
   onClaimTask,
+  onOpenLegal,
 }: WebsiteSectionsProps) {
   const [diag, setDiag] = useState<GamepadDiagnostics>({
     connected: false,
@@ -1177,14 +1180,61 @@ export function WebsiteSections({
         </div>
       </section>
 
-      <footer className="border-t border-white/8 max-w-6xl mx-auto px-6 py-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#9AA7B8]">
-        <span>Sunline City Online</span>
-        <div className="flex items-center gap-6">
-          <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors">Tasks</a>
-          <a href="#garage" className="hover:text-[#F1F5F9] transition-colors">Garage</a>
-          <a href="#controls" className="hover:text-[#F1F5F9] transition-colors">Controls</a>
-          <a href="#districts" className="hover:text-[#F1F5F9] transition-colors">Districts</a>
-          <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors">Leaderboard</a>
+      <footer className="border-t border-white/8 max-w-6xl mx-auto px-6 py-10 space-y-5 text-xs text-[#9AA7B8]">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+          <span>Sunline City Online · Independent Browser Game</span>
+          <div className="flex flex-wrap items-center justify-center gap-5">
+            <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors">Tasks</a>
+            <a href="#garage" className="hover:text-[#F1F5F9] transition-colors">Garage</a>
+            <a href="#controls" className="hover:text-[#F1F5F9] transition-colors">Controls</a>
+            <a href="#districts" className="hover:text-[#F1F5F9] transition-colors">Districts</a>
+            <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors">Leaderboard</a>
+          </div>
+        </div>
+        <div className="pt-4 border-t border-white/6 flex flex-col sm:flex-row items-center justify-between gap-3">
+          <span>© 2026 Sunline City. Support: {SELLER_PAYOUT_EMAIL}</span>
+          <nav aria-label="Policies and support" className="flex flex-wrap items-center justify-center gap-5">
+            <a
+              href="/privacy"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLegal('privacy');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Privacy Policy
+            </a>
+            <a
+              href="/terms"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLegal('terms');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Terms
+            </a>
+            <a
+              href="/refund"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLegal('refund');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Refund Policy
+            </a>
+            <a
+              href="/contact"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenLegal('contact');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Contact
+            </a>
+          </nav>
         </div>
       </footer>
     </div>

@@ -1,6 +1,6 @@
 {
   "name": "Sunline City",
-  "description": "Online open-world GTA-style driving and heist game with real-time multiplayer, keyboard and joystick controls, and Google Sign-In cloud saves.",
+  "description": "Play Sunline City in your browser with real-time multiplayer driving, city chase missions, keyboard and joystick controls, and cloud saves.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

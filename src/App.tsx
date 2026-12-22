@@ -21,6 +21,7 @@ import {
   submitUpiPaymentRequest,
 } from './firebase';
 import { SunlineEngine, type FeedItem } from './game/engine';
+import { LegalModal, type LegalPageKey } from './components/LegalModal';
 import {
   DEFAULT_UPI_CONFIG,
   GAME_PRICE_INR,
@@ -165,6 +166,41 @@ function MainApp() {
   const [purchaseError, setPurchaseError] = useState('');
   const [pendingJoystick, setPendingJoystick] = useState<boolean | undefined>(undefined);
   const [trialRemainingSec, setTrialRemainingSec] = useState<number | null>(null);
+  const [legalPage, setLegalPage] = useState<LegalPageKey | null>(() => {
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
+      return p.slice(1) as LegalPageKey;
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    const onPopState = () => {
+      const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+      if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
+        setLegalPage(p.slice(1) as LegalPageKey);
+      } else {
+        setLegalPage(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const handleOpenLegal = useCallback((page: LegalPageKey) => {
+    setLegalPage(page);
+    if (window.location.pathname !== `/${page}`) {
+      window.history.pushState({ legal: page }, '', `/${page}`);
+    }
+  }, []);
+
+  const handleCloseLegal = useCallback(() => {
+    setLegalPage(null);
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
+      window.history.pushState({}, '', '/');
+    }
+  }, []);
 
   // Store owner UPI config & approval ledger state
   const [upiConfig, setUpiConfig] = useState<StoreUpiConfig>(DEFAULT_UPI_CONFIG);
@@ -1007,6 +1043,7 @@ function MainApp() {
             taskStats={mergedTaskStats}
             claimedTaskIds={claimedTaskIds}
             onClaimTask={handleClaimTask}
+            onOpenLegal={handleOpenLegal}
           />
         </div>
       )}
@@ -1029,6 +1066,13 @@ function MainApp() {
         onSubmitUpiPayment={handleSubmitUpiPayment}
         onRefreshStatus={() => void handleRefreshAccessStatus()}
         onPlayNow={() => handleLaunchGame()}
+        onOpenLegal={handleOpenLegal}
+      />
+
+      <LegalModal
+        page={legalPage}
+        onSelectPage={handleOpenLegal}
+        onClose={handleCloseLegal}
       />
     </div>
   );

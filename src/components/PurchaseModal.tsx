@@ -26,6 +26,7 @@ import {
   type SaleOrder,
   type StoreUpiConfig,
 } from '../game/types';
+import type { LegalPageKey } from './LegalModal';
 
 function formatTimer(sec: number): string {
   const m = Math.floor(Math.max(0, sec) / 60);
@@ -62,6 +63,7 @@ interface PurchaseModalProps {
   onSubmitUpiPayment: (edition: LicenseEdition, orderCode: string, utr: string) => Promise<void>;
   onRefreshStatus: () => void;
   onPlayNow: () => void;
+  onOpenLegal?: (page: LegalPageKey) => void;
 }
 
 export function PurchaseModal({
@@ -82,6 +84,7 @@ export function PurchaseModal({
   onSubmitUpiPayment,
   onRefreshStatus,
   onPlayNow,
+  onOpenLegal,
 }: PurchaseModalProps) {
   const [selected, setSelected] = useState<LicenseEdition>(initialPlan);
   const [orderCode, setOrderCode] = useState(() => generateOrderCode());
@@ -461,9 +464,36 @@ export function PurchaseModal({
         {!isFullOwned && (
           <div className="flex items-start gap-2.5 text-xs text-[#9AA7B8] border-t border-white/8 pt-4">
             <ShieldCheck className="w-4 h-4 text-[#9AA7B8] shrink-0 mt-0.5" />
-            <p>
-              Zero-fee direct UPI transfer — your payment goes straight to the store owner&apos;s bank account. Access unlocks as soon as the owner confirms your UTR.
-            </p>
+            <div className="space-y-1.5">
+              <p>
+                Zero-fee direct UPI transfer — one-time payment with no auto-renewal. Access unlocks as soon as the store owner confirms your UTR.
+              </p>
+              {onOpenLegal && (
+                <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('terms')}
+                    className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+                  >
+                    Terms
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('refund')}
+                    className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+                  >
+                    Refund Policy
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenLegal('contact')}
+                    className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+                  >
+                    Contact Support
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
