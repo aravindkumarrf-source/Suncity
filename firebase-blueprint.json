@@ -1,0 +1,432 @@
+{
+  "entities": {
+    "PlayerProfile": {
+      "title": "Player Profile",
+      "description": "Public open-world player progress, garage unlocks, and leaderboard entry (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public handle shown in multiplayer city and leaderboard.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile avatar URL from Google Sign-In.",
+          "maxLength": 400
+        },
+        "cash": {
+          "type": "number",
+          "description": "Total banked in-game cash."
+        },
+        "score": {
+          "type": "number",
+          "description": "Cumulative leaderboard score."
+        },
+        "respect": {
+          "type": "number",
+          "description": "Street respect XP earned from escapes and heists."
+        },
+        "heistsCompleted": {
+          "type": "number",
+          "description": "Total completed heist drops."
+        },
+        "escapesCompleted": {
+          "type": "number",
+          "description": "Total successful police chase evasions."
+        },
+        "selectedVehicle": {
+          "type": "string",
+          "description": "Active vehicle chassis in the player garage.",
+          "enum": ["coupe", "muscle", "interceptor", "supercar", "roadster"]
+        },
+        "selectedPaint": {
+          "type": "string",
+          "description": "Hex color of the player's active vehicle paint job.",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "unlockedVehicles": {
+          "type": "array",
+          "description": "Bounded list of unlocked garage vehicle IDs (max 8)."
+        },
+        "controlMode": {
+          "type": "string",
+          "description": "Preferred input device setting.",
+          "enum": ["auto", "keyboard", "joystick", "touch"]
+        },
+        "isPublicLeaderboard": {
+          "type": "boolean",
+          "description": "Enables safe public leaderboard querying."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last saved."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "cash",
+        "score",
+        "respect",
+        "heistsCompleted",
+        "escapesCompleted",
+        "selectedVehicle",
+        "selectedPaint",
+        "unlockedVehicles",
+        "controlMode",
+        "isPublicLeaderboard",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerPrivateAccount": {
+      "title": "Player Private Account",
+      "description": "Owner-only PII document storing the Google account email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google Sign-In email address.",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account record was last updated."
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "GameRunSession": {
+      "title": "Game Run Session",
+      "description": "Immutable summary of a completed heist or free-roam banking run.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player handle at the time of the run.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "cashEarned": {
+          "type": "number",
+          "description": "Cash banked in this session."
+        },
+        "scoreEarned": {
+          "type": "number",
+          "description": "Score gained in this session."
+        },
+        "heistsDone": {
+          "type": "number",
+          "description": "Heist drops delivered in this session."
+        },
+        "maxWanted": {
+          "type": "number",
+          "description": "Peak wanted level reached (0-5)."
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Duration of the session in seconds."
+        },
+        "vehicle": {
+          "type": "string",
+          "description": "Primary vehicle driven.",
+          "enum": ["coupe", "muscle", "interceptor", "supercar", "roadster"]
+        },
+        "controlUsed": {
+          "type": "string",
+          "description": "Primary control scheme used during the session.",
+          "enum": ["keyboard", "joystick", "touch"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the run was recorded."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "cashEarned",
+        "scoreEarned",
+        "heistsDone",
+        "maxWanted",
+        "durationSec",
+        "vehicle",
+        "controlUsed",
+        "createdAt"
+      ]
+    },
+    "GameLicense": {
+      "title": "Game License",
+      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 1-hour trial (Rs 59) or full game (Rs 573) of Sunline City.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Gmail/Google account email tied to the license.",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "edition": {
+          "type": "string",
+          "description": "Purchased game edition (1-hour trial or full lifetime).",
+          "enum": ["trial", "full"]
+        },
+        "priceInr": {
+          "type": "number",
+          "description": "Game price in Indian Rupees (59 for trial, 573 for full)."
+        },
+        "durationSec": {
+          "type": "number",
+          "description": "Playtime duration in seconds (3600 for 1-hour trial, 0 for unlimited full access)."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code (INR).",
+          "enum": ["INR"]
+        },
+        "orderCode": {
+          "type": "string",
+          "description": "Unique license receipt identifier.",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "status": {
+          "type": "string",
+          "description": "License status.",
+          "enum": ["active"]
+        },
+        "checkoutMode": {
+          "type": "string",
+          "description": "Payment method that activated the license (upi_manual after owner approval, or legacy demo).",
+          "enum": ["upi_manual", "demo"]
+        },
+        "purchasedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of approval/activation (anchors 1-hour trial expiry)."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "edition",
+        "priceInr",
+        "durationSec",
+        "currency",
+        "orderCode",
+        "status",
+        "checkoutMode",
+        "purchasedAt"
+      ]
+    },
+    "StoreUpiConfig": {
+      "title": "Store UPI Config",
+      "description": "Public-read, owner-only-write UPI payment destination displayed at checkout for direct bank payments.",
+      "type": "object",
+      "properties": {
+        "upiId": {
+          "type": "string",
+          "description": "Owner UPI VPA address (e.g., name@paytm or name@okaxis), optional when a custom QR image is uploaded.",
+          "maxLength": 97
+        },
+        "payeeName": {
+          "type": "string",
+          "description": "Display name shown in the buyer's UPI app.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional payment instructions shown below the QR code.",
+          "maxLength": 120
+        },
+        "qrImageDataUrl": {
+          "type": "string",
+          "description": "Optional resized PNG/JPEG/WebP data URL of the owner's payment QR code (max 180KB).",
+          "minLength": 32,
+          "maxLength": 180000,
+          "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when UPI details were last saved."
+        }
+      },
+      "required": ["upiId", "payeeName", "note", "updatedAt"]
+    },
+    "SaleOrder": {
+      "title": "Sale Order",
+      "description": "Rs 59 trial or Rs 573 full-game manual UPI payment submission and verification ledger.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "description": "Unique receipt code generated for the payment request.",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "buyerUid": {
+          "type": "string",
+          "description": "Buyer Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buyerEmail": {
+          "type": "string",
+          "description": "Verified Gmail address of the buyer.",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "buyerName": {
+          "type": "string",
+          "description": "Display name of the buyer.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "edition": {
+          "type": "string",
+          "description": "Requested plan (trial or full).",
+          "enum": ["trial", "full"]
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Order total in INR (59 for trial, 573 for full)."
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code (INR).",
+          "enum": ["INR"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "description": "Payment channel used (upi_manual or legacy demo).",
+          "enum": ["upi_manual", "demo"]
+        },
+        "utr": {
+          "type": "string",
+          "description": "Buyer-submitted UPI UTR / transaction reference number.",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9]{8,32}$"
+        },
+        "settlementStatus": {
+          "type": "string",
+          "description": "Verification status controlled by the store owner.",
+          "enum": ["pending_verification", "approved", "rejected", "demo_recorded"]
+        },
+        "reviewNote": {
+          "type": "string",
+          "description": "Optional verification note added by the store owner.",
+          "maxLength": 200
+        },
+        "payoutAccount": {
+          "type": "string",
+          "description": "Owner email destination for payment verification.",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the payment proof was submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last status update."
+        }
+      },
+      "required": [
+        "orderCode",
+        "buyerUid",
+        "buyerEmail",
+        "buyerName",
+        "edition",
+        "amountInr",
+        "currency",
+        "paymentMethod",
+        "utr",
+        "settlementStatus",
+        "payoutAccount",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/storeConfig/upi": {
+      "schema": { "$ref": "#/entities/StoreUpiConfig" },
+      "description": "Public-read, owner-only-write UPI payment config for manual bank transfers."
+    },
+    "/players/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerProfile" },
+      "description": "Public player profile, garage customization, and leaderboard record keyed by Auth UID."
+    },
+    "/players/{userId}/private/account": {
+      "schema": { "$ref": "#/entities/PlayerPrivateAccount" },
+      "description": "Strictly private owner-only account info isolating Google email PII."
+    },
+    "/players/{userId}/private/license": {
+      "schema": { "$ref": "#/entities/GameLicense" },
+      "description": "Private license readable by buyer and store owner, writable only by store owner upon UPI approval."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/SaleOrder" },
+      "description": "UPI payment request and approval ledger visible only to the buyer and store owner."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GameRunSession" },
+      "description": "Immutable history of player heist runs and stats."
+    }
+  }
+}

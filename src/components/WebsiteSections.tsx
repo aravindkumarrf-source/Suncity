@@ -1,0 +1,1192 @@
+import { useEffect, useState, type ChangeEvent } from 'react';
+import {
+  Check,
+  CheckCircle2,
+  Gamepad2,
+  Keyboard,
+  Lock,
+  RefreshCw,
+  Smartphone,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  FULL_GAME_PERKS,
+  GAME_PRICE_INR,
+  GAME_TASKS,
+  GAME_TRIAL_PRICE_INR,
+  isSafeQrSrc,
+  MAX_QR_DATA_URL_LEN,
+  PAINT_SWATCHES,
+  QR_DATA_URL_RE,
+  SELLER_PAYOUT_EMAIL,
+  TRIAL_PERKS,
+  VEHICLE_ORDER,
+  VEHICLE_SPECS,
+  type GameLicense,
+  type LicenseEdition,
+  type PlayerProfile,
+  type RunSessionRecord,
+  type SaleOrder,
+  type StoreUpiConfig,
+  type TaskProgressStats,
+  type VehicleId,
+} from '../game/types';
+import type { GamepadDiagnostics } from '../game/inputManager';
+
+const IMG_GARAGE = '/src/assets/images/sunline_card_garage_1797870178261.jpg';
+const IMG_DISTRICTS = '/src/assets/images/sunline_card_districts_1797870178336.jpg';
+const IMG_HEIST = '/src/assets/images/sunline_card_heist_1797870178406.jpg';
+
+const ALLOWED_QR_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
+async function compressQrImage(file: File): Promise<string> {
+  if (!ALLOWED_QR_TYPES.has(file.type)) {
+    throw new Error('Please upload a PNG, JPG, or WebP QR code image.');
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not read the selected image file.'));
+      el.src = objectUrl;
+    });
+
+    const attempts: { maxSide: number; mime: string; quality: number }[] = [
+      { maxSide: 420, mime: 'image/webp', quality: 0.88 },
+      { maxSide: 420, mime: 'image/jpeg', quality: 0.86 },
+      { maxSide: 340, mime: 'image/jpeg', quality: 0.78 },
+      { maxSide: 280, mime: 'image/jpeg', quality: 0.72 },
+    ];
+
+    for (const attempt of attempts) {
+      const scale = Math.min(1, attempt.maxSide / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        throw new Error('Could not process the QR code image in this browser.');
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const dataUrl = canvas.toDataURL(attempt.mime, attempt.quality);
+      if (dataUrl.length <= MAX_QR_DATA_URL_LEN && QR_DATA_URL_RE.test(dataUrl)) {
+        return dataUrl;
+      }
+    }
+
+    throw new Error('Image is still too large. Please crop closely around the QR code and try again.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+interface WebsiteSectionsProps {
+  profile: PlayerProfile | null;
+  isSignedIn: boolean;
+  isStoreOwner: boolean;
+  license: GameLicense | null;
+  trialRemainingSec: number | null;
+  upiConfig: StoreUpiConfig | null;
+  myOrders: SaleOrder[];
+  ownerOrders: SaleOrder[];
+  ownerOrdersLoading: boolean;
+  ownerActionBusyId: string | null;
+  upiSaveBusy: boolean;
+  upiSaveMessage: string;
+  upiSaveError: string;
+  localCash: number;
+  selectedVehicle: VehicleId;
+  selectedPaint: string;
+  unlockedVehicles: VehicleId[];
+  leaderboard: PlayerProfile[];
+  leaderboardLoading: boolean;
+  sessions: RunSessionRecord[];
+  onlineCount: number;
+  onRefreshLeaderboard: () => void;
+  onRefreshOrders: () => void;
+  onRefreshMyStatus: () => void;
+  onSaveUpiConfig: (input: {
+    upiId: string;
+    payeeName: string;
+    note: string;
+    qrImageDataUrl?: string;
+  }) => void;
+  onApproveOrder: (order: SaleOrder) => void;
+  onRejectOrder: (order: SaleOrder) => void;
+  onSelectOrBuyVehicle: (id: VehicleId) => void;
+  onSelectPaint: (hex: string) => void;
+  onSignIn: () => void;
+  onOpenPurchase: (plan?: LicenseEdition) => void;
+  onLaunchGame: (enableVirtualJoystick?: boolean) => void;
+  getDiagnostics: () => GamepadDiagnostics;
+  onDeadzoneChange: (dz: number) => void;
+  taskStats: TaskProgressStats;
+  claimedTaskIds: string[];
+  onClaimTask: (taskId: string) => void;
+}
+
+export function WebsiteSections({
+  profile,
+  isSignedIn,
+  isStoreOwner,
+  license,
+  trialRemainingSec,
+  upiConfig,
+  myOrders,
+  ownerOrders,
+  ownerOrdersLoading,
+  ownerActionBusyId,
+  upiSaveBusy,
+  upiSaveMessage,
+  upiSaveError,
+  localCash,
+  selectedVehicle,
+  selectedPaint,
+  unlockedVehicles,
+  leaderboard,
+  leaderboardLoading,
+  sessions,
+  onlineCount,
+  onRefreshLeaderboard,
+  onRefreshOrders,
+  onRefreshMyStatus,
+  onSaveUpiConfig,
+  onApproveOrder,
+  onRejectOrder,
+  onSelectOrBuyVehicle,
+  onSelectPaint,
+  onSignIn,
+  onOpenPurchase,
+  onLaunchGame,
+  getDiagnostics,
+  onDeadzoneChange,
+  taskStats,
+  claimedTaskIds,
+  onClaimTask,
+}: WebsiteSectionsProps) {
+  const [diag, setDiag] = useState<GamepadDiagnostics>({
+    connected: false,
+    name: '',
+    axes: [0, 0, 0, 0],
+    pressedButtons: [],
+  });
+  const [deadzone, setDeadzone] = useState(0.16);
+  const [upiIdInput, setUpiIdInput] = useState(upiConfig?.upiId ?? '');
+  const [payeeNameInput, setPayeeNameInput] = useState(upiConfig?.payeeName ?? 'Sunline City');
+  const [upiNoteInput, setUpiNoteInput] = useState(upiConfig?.note ?? '');
+  const [qrImageInput, setQrImageInput] = useState<string>(upiConfig?.qrImageDataUrl ?? '');
+  const [qrLocalError, setQrLocalError] = useState('');
+
+  useEffect(() => {
+    if (upiConfig) {
+      setUpiIdInput(upiConfig.upiId);
+      setPayeeNameInput(upiConfig.payeeName);
+      setUpiNoteInput(upiConfig.note);
+      setQrImageInput(upiConfig.qrImageDataUrl ?? '');
+    }
+  }, [upiConfig]);
+
+  const handleQrFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setQrLocalError('');
+    try {
+      const dataUrl = await compressQrImage(file);
+      setQrImageInput(dataUrl);
+    } catch (err) {
+      setQrLocalError(err instanceof Error ? err.message : 'Could not load QR image.');
+    }
+  };
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setDiag(getDiagnostics());
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [getDiagnostics]);
+
+  const activeCash = profile ? profile.cash : localCash;
+  const activeSpec = VEHICLE_SPECS[selectedVehicle];
+
+  const pendingOrdersCount = ownerOrders.filter((o) => o.settlementStatus === 'pending_verification').length;
+  const approvedRevenueInr = ownerOrders
+    .filter((o) => o.settlementStatus === 'approved')
+    .reduce((sum, o) => sum + o.amountInr, 0);
+  const myPendingOrder = myOrders.find((o) => o.settlementStatus === 'pending_verification') ?? null;
+  const isTrialOwned = license?.edition === 'trial';
+  const isTrialActive = isTrialOwned && trialRemainingSec !== null && trialRemainingSec > 0;
+  const isFullOwned = license?.edition === 'full';
+  const formatTrial = (sec: number) =>
+    `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.max(0, sec) % 60).padStart(2, '0')}`;
+
+  return (
+    <div className="bg-[#0B0F14] text-[#F1F5F9]">
+      {/* Section 0: Buy 1-Hour Trial (Rs 59) or Full Game (Rs 573) */}
+      <section id="buy" className="max-w-6xl mx-auto px-6 py-20">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+          <div>
+            <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+              Choose Your Access Pass
+            </h2>
+            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
+              Try Sunline City for 1 hour at ₹{GAME_TRIAL_PRICE_INR} or unlock unlimited lifetime access for ₹{GAME_PRICE_INR} with your Gmail account.
+            </p>
+          </div>
+          {license && (
+            <div className="text-right shrink-0">
+              <div className="text-xs text-[#9AA7B8]">Current Access</div>
+              <div
+                className={`text-sm font-semibold tabular-nums ${
+                  isFullOwned || isTrialActive ? 'text-[#34D399]' : 'text-[#E85D2A]'
+                }`}
+              >
+                {isFullOwned
+                  ? `Full Game · ${license.orderCode}`
+                  : isTrialActive
+                  ? `1-Hr Trial · ${formatTrial(trialRemainingSec ?? 0)} left`
+                  : 'Trial Expired — Upgrade'}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-6 items-stretch">
+          {/* 1-Hour Trial Pass (Rs 59) */}
+          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">1-Hour Trial Pass</h3>
+                <div className="text-right shrink-0">
+                  <span className="font-mono-num text-3xl font-semibold text-[#E5A93B]">₹{GAME_TRIAL_PRICE_INR}</span>
+                  <div className="text-[11px] text-[#9AA7B8]">60 minutes</div>
+                </div>
+              </div>
+              <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
+                {TRIAL_PERKS.map((perk) => (
+                  <li key={perk} className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                    <span>{perk}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {isFullOwned ? (
+              <div className="w-full py-3 text-center text-xs font-medium text-[#9AA7B8] border border-white/8 rounded-md">
+                Included in Full Game
+              </div>
+            ) : isTrialActive ? (
+              <button
+                type="button"
+                onClick={() => onLaunchGame(false)}
+                className="w-full py-3 bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] text-sm font-semibold rounded-md transition-colors whitespace-nowrap tabular-nums"
+              >
+                Resume Trial ({formatTrial(trialRemainingSec ?? 0)} left)
+              </button>
+            ) : isTrialOwned ? (
+              <div className="w-full py-3 text-center text-xs font-medium text-[#E85D2A] border border-[#E85D2A]/40 rounded-md">
+                1-Hour Trial Used
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenPurchase('trial')}
+                className="w-full py-3 bg-[#F1F5F9] hover:bg-white text-[#0B0F14] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+              >
+                Start 1-Hour Trial (₹{GAME_TRIAL_PRICE_INR})
+              </button>
+            )}
+          </div>
+
+          {/* Full Game Lifetime (Rs 573) */}
+          <div className="bg-[#151D28] border border-[#E85D2A]/60 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between gap-4">
+                <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">Full Game</h3>
+                <div className="text-right shrink-0">
+                  <span className="font-mono-num text-3xl font-semibold text-[#E5A93B]">₹{GAME_PRICE_INR}</span>
+                  <div className="text-[11px] text-[#9AA7B8]">One-time lifetime</div>
+                </div>
+              </div>
+              <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
+                {FULL_GAME_PERKS.map((perk) => (
+                  <li key={perk} className="flex items-start gap-2.5">
+                    <Check className="w-4 h-4 text-[#34D399] shrink-0 mt-0.5" />
+                    <span>{perk}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            {isFullOwned ? (
+              <button
+                type="button"
+                onClick={() => onLaunchGame(false)}
+                className="w-full py-3 bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+              >
+                Owned — Play Online
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenPurchase('full')}
+                className="w-full py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+              >
+                {isTrialOwned ? `Upgrade to Full Game (₹${GAME_PRICE_INR})` : `Buy Full Game (₹${GAME_PRICE_INR})`}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Buyer Pending UPI Verification Banner */}
+        {myPendingOrder && !isFullOwned && (
+          <div className="mt-6 bg-[#121821] border border-[#E5A93B]/50 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-[#E5A93B]">
+                UPI Payment Pending Owner Approval
+              </div>
+              <div className="text-sm font-medium text-[#F1F5F9] tabular-nums">
+                {myPendingOrder.edition === 'trial' ? '1-Hour Trial' : 'Full Game'} (₹{myPendingOrder.amountInr}) · Order {myPendingOrder.orderCode} · UTR {myPendingOrder.utr}
+              </div>
+              <p className="text-xs text-[#9AA7B8]">
+                Once the store owner verifies your UTR in their UPI app, your Gmail account unlocks immediately.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onRefreshMyStatus}
+              className="px-4 py-2 bg-[#18212D] hover:bg-[#233041] border border-white/15 rounded-md text-xs font-semibold text-[#F1F5F9] flex items-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Check Approval
+            </button>
+          </div>
+        )}
+
+        {/* Owner-Only UPI Setup & Payment Approval Panel */}
+        {isStoreOwner && (
+          <div className="mt-10 bg-[#121821] border border-white/12 rounded-lg p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Owner UPI Setup &amp; Approvals</h3>
+                <p className="text-xs text-[#9AA7B8] mt-0.5">
+                  Visible only to {SELLER_PAYOUT_EMAIL} · Customers pay your UPI ID directly with zero gateway keys.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onRefreshOrders}
+                className="px-3.5 py-2 bg-[#18212D] hover:bg-[#233041] border border-white/12 rounded-md text-xs font-medium text-[#E2E8F0] flex items-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Refresh Orders
+              </button>
+            </div>
+
+            {/* UPI ID & Custom QR Code Configuration Form */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setQrLocalError('');
+                onSaveUpiConfig({
+                  upiId: upiIdInput,
+                  payeeName: payeeNameInput,
+                  note: upiNoteInput,
+                  qrImageDataUrl: qrImageInput || undefined,
+                });
+              }}
+              className="bg-[#0B0F14]/70 border border-white/10 rounded-md p-4 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-[#F1F5F9]">Your Receiving QR Code &amp; UPI Details</div>
+                <div className={`text-xs font-medium ${upiConfig ? 'text-[#34D399]' : 'text-[#E5A93B]'}`}>
+                  {upiConfig?.qrImageDataUrl && upiConfig?.upiId
+                    ? `Live: Custom QR + ${upiConfig.upiId}`
+                    : upiConfig?.qrImageDataUrl
+                    ? 'Live: Custom QR code active'
+                    : upiConfig?.upiId
+                    ? `Live on checkout: ${upiConfig.upiId}`
+                    : 'Action needed: upload your QR or add UPI ID'}
+                </div>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-4 items-start">
+                {/* Custom QR Preview / Upload */}
+                <div className="flex items-center gap-3 shrink-0">
+                  {isSafeQrSrc(qrImageInput) ? (
+                    <div className="bg-white p-1 rounded-md w-24 h-24 flex items-center justify-center shrink-0 overflow-hidden">
+                      <img
+                        src={qrImageInput}
+                        alt="Uploaded payment QR code preview"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="w-24 h-24 rounded-md border border-dashed border-white/20 bg-[#121821] flex items-center justify-center text-[10px] text-[#9AA7B8] text-center px-2 shrink-0">
+                      No custom QR yet
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-2">
+                    <label className="cursor-pointer px-3 py-2 bg-[#18212D] hover:bg-[#243245] border border-white/15 rounded-md text-xs font-semibold text-[#F1F5F9] inline-flex items-center gap-1.5 transition-colors whitespace-nowrap">
+                      <Upload className="w-3.5 h-3.5 text-[#E5A93B]" />
+                      {qrImageInput ? 'Replace QR' : 'Upload QR Image'}
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={(e) => void handleQrFileChange(e)}
+                        className="sr-only"
+                      />
+                    </label>
+                    {qrImageInput && (
+                      <button
+                        type="button"
+                        onClick={() => setQrImageInput('')}
+                        className="text-left text-[11px] text-[#FCA5A5] hover:underline"
+                      >
+                        Remove QR image
+                      </button>
+                    )}
+                    <span className="text-[11px] text-[#64748B]">PNG / JPG / WebP</span>
+                  </div>
+                </div>
+
+                {/* Text Fields */}
+                <div className="flex-1 w-full grid sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <input
+                      type="text"
+                      value={upiIdInput}
+                      onChange={(e) => setUpiIdInput(e.target.value)}
+                      placeholder="UPI ID (optional if QR uploaded, e.g. name@paytm)"
+                      className="w-full px-3 py-2 bg-[#121821] border border-white/15 focus:border-[#E85D2A] focus:outline-none rounded-md font-mono-num text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    value={payeeNameInput}
+                    onChange={(e) => setPayeeNameInput(e.target.value)}
+                    placeholder="Your Name / Studio"
+                    maxLength={60}
+                    required
+                    className="px-3 py-2 bg-[#121821] border border-white/15 focus:border-[#E85D2A] focus:outline-none rounded-md text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
+                  />
+                  <input
+                    type="text"
+                    value={upiNoteInput}
+                    onChange={(e) => setUpiNoteInput(e.target.value)}
+                    placeholder="Optional note (e.g. Verified in 5 mins)"
+                    maxLength={120}
+                    className="px-3 py-2 bg-[#121821] border border-white/15 focus:border-[#E85D2A] focus:outline-none rounded-md text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs">
+                  {(qrLocalError || upiSaveError) && (
+                    <span className="text-[#FCA5A5]">{qrLocalError || upiSaveError}</span>
+                  )}
+                  {!qrLocalError && !upiSaveError && upiSaveMessage && (
+                    <span className="text-[#34D399]">{upiSaveMessage}</span>
+                  )}
+                </div>
+                <button
+                  type="submit"
+                  disabled={upiSaveBusy}
+                  className="px-4 py-2 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-xs font-semibold rounded-md transition-colors whitespace-nowrap disabled:opacity-60"
+                >
+                  {upiSaveBusy ? 'Saving...' : 'Save Payment QR & Details'}
+                </button>
+              </div>
+            </form>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-y border-white/8 py-4 text-sm">
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Pending Approvals</div>
+                <div className={`font-mono-num text-xl font-semibold mt-0.5 ${pendingOrdersCount > 0 ? 'text-[#E5A93B]' : 'text-[#F1F5F9]'}`}>
+                  {pendingOrdersCount}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Approved UPI Total</div>
+                <div className="font-mono-num text-xl font-semibold text-[#34D399] mt-0.5">
+                  ₹{approvedRevenueInr.toLocaleString('en-IN')}
+                </div>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <div className="text-xs text-[#9AA7B8]">Total Submissions</div>
+                <div className="font-mono-num text-xl font-semibold text-[#F1F5F9] mt-0.5">
+                  {ownerOrders.length}
+                </div>
+              </div>
+            </div>
+
+            {ownerOrdersLoading ? (
+              <p className="text-sm text-[#9AA7B8]">Loading payment submissions...</p>
+            ) : ownerOrders.length === 0 ? (
+              <p className="text-sm text-[#9AA7B8]">
+                No buyer payment proofs yet. When a customer pays ₹{GAME_TRIAL_PRICE_INR} or ₹{GAME_PRICE_INR} via UPI and submits their UTR, it will appear here for approval.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="border-b border-white/10 text-xs text-[#9AA7B8]">
+                    <tr>
+                      <th className="py-2.5 pr-4 font-medium">Order / Plan</th>
+                      <th className="py-2.5 pr-4 font-medium">Buyer Gmail</th>
+                      <th className="py-2.5 pr-4 font-medium">UTR Ref</th>
+                      <th className="py-2.5 pr-4 font-medium text-right">Amount</th>
+                      <th className="py-2.5 font-medium text-right">Action / Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/6">
+                    {ownerOrders.map((o) => {
+                      const busy = ownerActionBusyId === o.id;
+                      return (
+                        <tr key={o.id}>
+                          <td className="py-3 pr-4">
+                            <div className="font-mono-num text-xs text-[#F1F5F9]">{o.orderCode}</div>
+                            <div className="text-[11px] text-[#9AA7B8]">
+                              {o.edition === 'trial' ? '1-Hr Trial' : 'Full Game'}
+                            </div>
+                          </td>
+                          <td className="py-3 pr-4 text-xs text-[#CBD5E1]">{o.buyerEmail}</td>
+                          <td className="py-3 pr-4 font-mono-num text-xs text-[#E5A93B]">
+                            {o.utr || '—'}
+                          </td>
+                          <td className="py-3 pr-4 text-right font-mono-num text-xs text-[#34D399]">
+                            ₹{o.amountInr}
+                          </td>
+                          <td className="py-3 text-right">
+                            {o.settlementStatus === 'pending_verification' ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => onApproveOrder(o)}
+                                  className="px-2.5 py-1.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] text-xs font-semibold rounded flex items-center gap-1 transition-colors disabled:opacity-50 whitespace-nowrap"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  {busy ? 'Saving...' : 'Approve'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => onRejectOrder(o)}
+                                  className="px-2 py-1.5 bg-transparent hover:bg-[#7F1D1D]/40 border border-white/15 text-[#FCA5A5] text-xs font-medium rounded flex items-center gap-1 transition-colors disabled:opacity-50"
+                                  title="Reject payment proof"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : o.settlementStatus === 'approved' ? (
+                              <span className="text-xs font-medium text-[#34D399]">Approved</span>
+                            ) : o.settlementStatus === 'rejected' ? (
+                              <span className="text-xs font-medium text-[#FCA5A5]">Rejected</span>
+                            ) : (
+                              <span className="text-xs text-[#9AA7B8]">Legacy demo</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Section 1: City Tasks & Rewards */}
+      <section id="tasks" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+          <div>
+            <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+              01. City Tasks
+            </h2>
+            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
+              Complete open-world challenges while driving Sunline City to claim bonus cash, leaderboard score, and street respect.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-xs text-[#9AA7B8]">Tasks Completed</div>
+            <div className="font-mono-num text-2xl font-semibold text-[#E5A93B]">
+              {claimedTaskIds.length}/{GAME_TASKS.length}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
+          {GAME_TASKS.map((task) => {
+            const value = taskStats[task.metric];
+            const clamped = Math.min(value, task.target);
+            const pct = Math.max(0, Math.min(100, (clamped / task.target) * 100));
+            const claimed = claimedTaskIds.includes(task.id);
+            const ready = !claimed && value >= task.target;
+
+            return (
+              <div
+                key={task.id}
+                className={`bg-[#121821] border rounded-lg p-5 flex flex-col justify-between gap-4 ${
+                  ready ? 'border-[#34D399]/60' : 'border-white/10'
+                }`}
+              >
+                <div className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">{task.title}</h3>
+                    <span
+                      className={`font-mono-num text-xs font-semibold shrink-0 ${
+                        claimed ? 'text-[#34D399]' : ready ? 'text-[#E5A93B]' : 'text-[#9AA7B8]'
+                      }`}
+                    >
+                      {claimed
+                        ? 'Claimed'
+                        : `${clamped.toLocaleString()}/${task.target.toLocaleString()}`}
+                    </span>
+                  </div>
+                  <p className="text-sm text-[#9AA7B8] leading-relaxed">{task.description}</p>
+                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-200 ${
+                        claimed || ready ? 'bg-[#34D399]' : 'bg-[#E5A93B]'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  <div className="text-xs font-mono-num text-[#CBD5E1] flex items-center gap-2">
+                    <span className="text-[#34D399]">+${task.rewardCash.toLocaleString()}</span>
+                    <span aria-hidden="true" className="text-[#64748B]">·</span>
+                    <span>+{task.rewardScore} score</span>
+                    <span aria-hidden="true" className="text-[#64748B]">·</span>
+                    <span>+{task.rewardRespect} rep</span>
+                  </div>
+                </div>
+
+                {claimed ? (
+                  <div className="w-full py-2.5 text-center text-xs font-semibold text-[#34D399] border border-[#34D399]/35 rounded-md flex items-center justify-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    Reward Claimed
+                  </div>
+                ) : ready ? (
+                  <button
+                    type="button"
+                    onClick={() => onClaimTask(task.id)}
+                    className="w-full py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] text-xs font-semibold rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Claim +${task.rewardCash.toLocaleString()}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onLaunchGame(false)}
+                    className="w-full py-2.5 bg-[#18212D] hover:bg-[#233041] border border-white/10 text-[#E2E8F0] text-xs font-medium rounded-md transition-colors whitespace-nowrap"
+                  >
+                    Play to Progress
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Section 2: Garage & Vehicle Customizer */}
+      <section id="garage" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
+          <div>
+            <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+              02. Coastal Garage
+            </h2>
+            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
+              Unlock rides with banked heist cash and pick your custom coat. Signed-in Google profiles sync your garage across every session.
+            </p>
+          </div>
+          <div className="text-right shrink-0">
+            <div className="text-xs text-[#9AA7B8]">Available Cash</div>
+            <div className="font-mono-num text-2xl font-semibold text-[#34D399]">
+              ${activeCash.toLocaleString()}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-8 items-stretch">
+          {/* Showcase visual */}
+          <div className="lg:col-span-5 flex flex-col justify-between bg-[#121821] border border-white/10 rounded-lg overflow-hidden">
+            <div className="relative aspect-[4/3] w-full bg-[#18212D] overflow-hidden">
+              <img
+                src={IMG_GARAGE}
+                alt="Sunline City open-air coastal garage"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F14]/90 via-transparent to-transparent" />
+              <div className="absolute bottom-4 left-4 right-4">
+                <div className="text-xs text-[#E5A93B] font-medium">{activeSpec.classLabel}</div>
+                <div className="font-display text-3xl font-bold text-white">{activeSpec.name}</div>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-sm text-[#9AA7B8] leading-relaxed">{activeSpec.description}</p>
+
+              {/* Spec bars */}
+              <div className="grid grid-cols-2 gap-3 text-xs">
+                <div>
+                  <div className="flex justify-between text-[#9AA7B8] mb-1">
+                    <span>Top Speed</span>
+                    <span className="font-mono-num text-[#F1F5F9]">{Math.round(activeSpec.maxSpeed * 0.24)} mph</span>
+                  </div>
+                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full bg-[#E85D2A]" style={{ width: `${(activeSpec.maxSpeed / 640) * 100}%` }} />
+                  </div>
+                </div>
+                <div>
+                  <div className="flex justify-between text-[#9AA7B8] mb-1">
+                    <span>Armor</span>
+                    <span className="font-mono-num text-[#F1F5F9]">{activeSpec.maxHealth}</span>
+                  </div>
+                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full bg-[#34D399]" style={{ width: `${(activeSpec.maxHealth / 165) * 100}%` }} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Paint Swatches */}
+              <div className="pt-2 border-t border-white/8">
+                <div className="text-xs text-[#9AA7B8] mb-2.5">Paint Finish</div>
+                <div className="flex flex-wrap gap-2">
+                  {PAINT_SWATCHES.map((sw) => {
+                    const active = selectedPaint.toLowerCase() === sw.hex.toLowerCase();
+                    return (
+                      <button
+                        key={sw.hex}
+                        type="button"
+                        onClick={() => onSelectPaint(sw.hex)}
+                        title={sw.name}
+                        className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                          active ? 'border-white scale-110' : 'border-white/15 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: sw.hex }}
+                        aria-label={`Select paint ${sw.name}`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Vehicle selector list */}
+          <div className="lg:col-span-7 flex flex-col divide-y divide-white/8 border-y border-white/8">
+            {VEHICLE_ORDER.map((id) => {
+              const spec = VEHICLE_SPECS[id];
+              const unlocked = unlockedVehicles.includes(id);
+              const isActive = selectedVehicle === id;
+              const canAfford = activeCash >= spec.price;
+
+              return (
+                <div
+                  key={id}
+                  className={`py-4 px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+                    isActive ? 'bg-[#121821]' : 'hover:bg-[#121821]/50'
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center gap-2 text-xs text-[#9AA7B8]">
+                      <span>{spec.classLabel}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{Math.round(spec.maxSpeed * 0.24)} mph</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">{spec.maxHealth} HP</span>
+                    </div>
+                    <h3 className="font-display text-2xl font-bold text-[#F1F5F9] mt-0.5">{spec.name}</h3>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    {!unlocked && (
+                      <span className="font-mono-num text-sm text-[#E5A93B]">
+                        ${spec.price.toLocaleString()}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={!unlocked && !canAfford}
+                      onClick={() => onSelectOrBuyVehicle(id)}
+                      className={`px-4 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                        isActive
+                          ? 'bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/40'
+                          : unlocked
+                          ? 'bg-[#18212D] hover:bg-[#233041] text-[#F1F5F9]'
+                          : canAfford
+                          ? 'bg-[#E85D2A] hover:bg-[#F26E3C] text-white'
+                          : 'bg-white/5 text-[#64748B] cursor-not-allowed'
+                      }`}
+                    >
+                      {isActive ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Equipped
+                        </>
+                      ) : unlocked ? (
+                        'Equip Ride'
+                      ) : (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          Buy Vehicle
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+
+            <div className="pt-5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-[#9AA7B8]">
+                {isSignedIn
+                  ? 'Garage unlocks save automatically to your Google account.'
+                  : 'Playing as guest. Sign in with Google to keep unlocks across devices.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => onLaunchGame(false)}
+                className="px-4 py-2 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-xs font-semibold rounded-md transition-colors whitespace-nowrap"
+              >
+                Drive Equipped Ride
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 3: Controls & Joystick Support Lab */}
+      <section id="controls" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
+        <div className="mb-10">
+          <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+            03. Keyboard &amp; Joystick Controls
+          </h2>
+          <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
+            Switch effortlessly mid-chase between keyboard, any USB or Bluetooth game controller (Xbox, PlayStation, generic HID), or the built-in on-screen analog thumbstick.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-3 gap-6">
+          {/* Keyboard */}
+          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 space-y-4">
+            <div className="flex items-center gap-2.5 text-[#F1F5F9]">
+              <Keyboard className="w-5 h-5 text-[#E85D2A]" />
+              <h3 className="font-display text-2xl font-bold">Keyboard</h3>
+            </div>
+            <dl className="space-y-2.5 text-sm">
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Drive / Walk</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">W A S D / Arrows</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Drift / Handbrake</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Space</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Nitro Boost</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Shift</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">E or F</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Mouse + Click / J</dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* USB / Bluetooth Joystick */}
+          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 space-y-4">
+            <div className="flex items-center gap-2.5 text-[#F1F5F9]">
+              <Gamepad2 className="w-5 h-5 text-[#E5A93B]" />
+              <h3 className="font-display text-2xl font-bold">USB &amp; Bluetooth Joystick</h3>
+            </div>
+            <dl className="space-y-2.5 text-sm">
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Steer / Move</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Left Stick / D-Pad</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Gas / Reverse</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">RT / LT Triggers</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Drift / Boost</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">A (×) / Y (△)</dd>
+              </div>
+              <div className="flex justify-between border-b border-white/6 pb-2">
+                <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">B (○)</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Right Stick + X</dd>
+              </div>
+            </dl>
+          </div>
+
+          {/* Virtual On-Screen Joystick */}
+          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 flex flex-col justify-between gap-4">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2.5 text-[#F1F5F9]">
+                <Smartphone className="w-5 h-5 text-[#34D399]" />
+                <h3 className="font-display text-2xl font-bold">On-Screen Joystick</h3>
+              </div>
+              <p className="text-sm text-[#9AA7B8] leading-relaxed">
+                No controller plugged in? Toggle the virtual analog thumbstick inside the HUD to steer and drive with touch or mouse anywhere on screen.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onLaunchGame(true)}
+              className="w-full py-2.5 bg-[#18212D] hover:bg-[#243245] border border-white/12 text-[#F1F5F9] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+            >
+              Launch with Virtual Joystick
+            </button>
+          </div>
+        </div>
+
+        {/* Live Gamepad Diagnostics Strip */}
+        <div className="mt-6 bg-[#121821] border border-white/10 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-1 min-w-0">
+            <div className="text-xs text-[#9AA7B8]">Controller Status</div>
+            <div className="text-sm font-semibold text-[#F1F5F9] truncate">
+              {diag.connected
+                ? `Connected: ${diag.name}`
+                : 'No USB or Bluetooth controller detected — press any button to wake'}
+            </div>
+            {diag.connected && diag.pressedButtons.length > 0 && (
+              <div className="text-xs font-mono-num text-[#E5A93B]">
+                Active buttons: {diag.pressedButtons.join(', ')}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-6 shrink-0">
+            <div className="flex items-center gap-4 text-xs font-mono-num text-[#9AA7B8]">
+              <span>LX {diag.axes[0]?.toFixed(2) ?? '0.00'}</span>
+              <span>LY {diag.axes[1]?.toFixed(2) ?? '0.00'}</span>
+              <span>RX {diag.axes[2]?.toFixed(2) ?? '0.00'}</span>
+              <span>RY {diag.axes[3]?.toFixed(2) ?? '0.00'}</span>
+            </div>
+            <label className="flex items-center gap-3 text-xs text-[#9AA7B8]">
+              <span className="whitespace-nowrap">Stick Deadzone</span>
+              <input
+                type="range"
+                min={0.05}
+                max={0.35}
+                step={0.01}
+                value={deadzone}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  setDeadzone(v);
+                  onDeadzoneChange(v);
+                }}
+                className="accent-[#E85D2A] w-24"
+              />
+              <span className="font-mono-num text-[#F1F5F9] w-8">{Math.round(deadzone * 100)}%</span>
+            </label>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 4: Districts & Heists */}
+      <section id="districts" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
+        <div className="mb-10">
+          <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+            04. Four Districts, One Live City
+          </h2>
+          <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
+            Every player connects to the same real-time Sunline lobby. Pick up vault hauls across Oceanfront Strip, Downtown Plaza, Palm Park, and Harbor Docks, then outrun the pursuit to safe drop zones.
+          </p>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-6 items-stretch">
+          <article className="bg-[#121821] border border-white/10 rounded-lg overflow-hidden flex flex-col">
+            <div className="aspect-[4/3] w-full bg-[#18212D] overflow-hidden">
+              <img
+                src={IMG_DISTRICTS}
+                alt="Aerial map of Sunline City coastal peninsula districts"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="p-6 space-y-2">
+              <div className="text-xs text-[#9AA7B8]">Oceanfront · Downtown · Palm Park · Harbor</div>
+              <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Open Coastal Grid</h3>
+              <p className="text-sm text-[#9AA7B8] leading-relaxed">
+                Wide two-lane boulevards built for high-speed power slides, a wooden ocean pier overlooking the bay, and tight harbor container corridors that break line-of-sight from patrol units.
+              </p>
+            </div>
+          </article>
+
+          <article className="bg-[#121821] border border-white/10 rounded-lg overflow-hidden flex flex-col">
+            <div className="aspect-[4/3] w-full bg-[#18212D] overflow-hidden">
+              <img
+                src={IMG_HEIST}
+                alt="Twilight police pursuit drift through downtown Sunline City"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+            </div>
+            <div className="p-6 space-y-2">
+              <div className="text-xs text-[#9AA7B8]">1–5 Star Heat · Real-Time Multiplayer · {onlineCount} Active</div>
+              <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Vault Runs &amp; Evades</h3>
+              <p className="text-sm text-[#9AA7B8] leading-relaxed">
+                Trigger instant pursuits by grabbing golden heist drops. Earn cash and respect for banking cargo, chaining drifts to recharge nitro, and losing patrol cars before the escape timer clears.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      {/* Section 5: Global Leaderboard & Run History */}
+      <section id="leaderboard" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div>
+            <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
+              05. Global Leaderboard
+            </h2>
+            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2">
+              Top drivers persisted in the cloud via Google Sign-In.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRefreshLeaderboard}
+            className="px-3.5 py-2 bg-[#121821] hover:bg-[#18212D] border border-white/12 rounded-md text-xs font-medium text-[#E2E8F0] flex items-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh Rankings
+          </button>
+        </div>
+
+        <div className="grid lg:grid-cols-12 gap-8 items-start">
+          {/* Leaderboard Table */}
+          <div className="lg:col-span-8 bg-[#121821] border border-white/10 rounded-lg overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="border-b border-white/10 text-xs text-[#9AA7B8]">
+                  <tr>
+                    <th className="py-3 px-4 font-medium">Rank</th>
+                    <th className="py-3 px-4 font-medium">Driver</th>
+                    <th className="py-3 px-4 font-medium">Ride</th>
+                    <th className="py-3 px-4 font-medium text-right">Drops</th>
+                    <th className="py-3 px-4 font-medium text-right">Cash</th>
+                    <th className="py-3 px-4 font-medium text-right">Score</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/6">
+                  {leaderboardLoading ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-[#9AA7B8]">
+                        Loading rankings...
+                      </td>
+                    </tr>
+                  ) : leaderboard.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-[#9AA7B8]">
+                        No ranked drivers yet. Sign in with Google and bank your first heist drop to claim #1.
+                      </td>
+                    </tr>
+                  ) : (
+                    leaderboard.map((row, idx) => {
+                      const isMe = profile?.uid === row.uid;
+                      return (
+                        <tr key={row.uid} className={isMe ? 'bg-[#E85D2A]/10' : ''}>
+                          <td className="py-3 px-4 font-mono-num text-[#9AA7B8]">{idx + 1}</td>
+                          <td className="py-3 px-4 font-medium text-[#F1F5F9] max-w-[180px] truncate">
+                            {row.displayName}
+                          </td>
+                          <td className="py-3 px-4 text-[#9AA7B8] whitespace-nowrap">
+                            {VEHICLE_SPECS[row.selectedVehicle]?.name ?? 'Solstice GT'}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num text-[#E2E8F0]">
+                            {row.heistsCompleted}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num text-[#34D399]">
+                            ${row.cash.toLocaleString()}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-num font-semibold text-[#F1F5F9]">
+                            {row.score.toLocaleString()}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Personal Recent Runs */}
+          <div className="lg:col-span-4 bg-[#121821] border border-white/10 rounded-lg p-5 space-y-4">
+            <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Your Recent Runs</h3>
+            {!isSignedIn ? (
+              <div className="space-y-4 py-2">
+                <p className="text-sm text-[#9AA7B8] leading-relaxed">
+                  Sign in with Google to save your heist history, banked cash, and unlocked garage cars automatically.
+                </p>
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="w-full py-2.5 bg-white hover:bg-[#E2E8F0] text-[#0B0F14] text-sm font-semibold rounded-md transition-colors"
+                >
+                  Sign in with Google
+                </button>
+              </div>
+            ) : sessions.length === 0 ? (
+              <p className="text-sm text-[#9AA7B8]">
+                No completed runs recorded yet. Play a session to log your stats here.
+              </p>
+            ) : (
+              <ul className="divide-y divide-white/8 text-sm">
+                {sessions.slice(0, 6).map((s) => (
+                  <li key={s.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#F1F5F9] truncate">
+                        {VEHICLE_SPECS[s.vehicle]?.name ?? s.vehicle}
+                      </div>
+                      <div className="text-xs text-[#9AA7B8] tabular-nums">
+                        {s.heistsDone} drops · {s.controlUsed} · {s.durationSec}s
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono-num">
+                      <div className="text-[#34D399]">+${s.cashEarned.toLocaleString()}</div>
+                      <div className="text-xs text-[#9AA7B8]">{s.scoreEarned.toLocaleString()} pts</div>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <footer className="border-t border-white/8 max-w-6xl mx-auto px-6 py-10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#9AA7B8]">
+        <span>Sunline City Online</span>
+        <div className="flex items-center gap-6">
+          <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors">Tasks</a>
+          <a href="#garage" className="hover:text-[#F1F5F9] transition-colors">Garage</a>
+          <a href="#controls" className="hover:text-[#F1F5F9] transition-colors">Controls</a>
+          <a href="#districts" className="hover:text-[#F1F5F9] transition-colors">Districts</a>
+          <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors">Leaderboard</a>
+        </div>
+      </footer>
+    </div>
+  );
+}

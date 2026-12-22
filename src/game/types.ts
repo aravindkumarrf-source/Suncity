@@ -1,0 +1,404 @@
+export type VehicleId = 'coupe' | 'muscle' | 'interceptor' | 'supercar' | 'roadster';
+export type ControlMode = 'auto' | 'keyboard' | 'joystick' | 'touch';
+export type ControlUsed = 'keyboard' | 'joystick' | 'touch';
+export type TimeOfDay = 'golden' | 'daylight' | 'dusk';
+
+export interface VehicleSpec {
+  id: VehicleId;
+  name: string;
+  classLabel: string;
+  price: number;
+  maxSpeed: number;
+  accel: number;
+  handling: number;
+  driftGrip: number;
+  maxHealth: number;
+  width: number;
+  length: number;
+  defaultPaint: string;
+  description: string;
+}
+
+export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
+  coupe: {
+    id: 'coupe',
+    name: 'Solstice GT',
+    classLabel: 'Sports Coupe',
+    price: 0,
+    maxSpeed: 470,
+    accel: 420,
+    handling: 3.1,
+    driftGrip: 0.92,
+    maxHealth: 100,
+    width: 28,
+    length: 54,
+    defaultPaint: '#C83E2B',
+    description: 'Balanced coastal coupe with predictable drift angles and quick recovery.',
+  },
+  muscle: {
+    id: 'muscle',
+    name: 'Vanguard V8',
+    classLabel: 'Muscle Classic',
+    price: 12000,
+    maxSpeed: 505,
+    accel: 480,
+    handling: 2.75,
+    driftGrip: 0.88,
+    maxHealth: 125,
+    width: 30,
+    length: 58,
+    defaultPaint: '#D97706',
+    description: 'Heavy torque launcher built for sweeping power slides and ramming roadblocks.',
+  },
+  roadster: {
+    id: 'roadster',
+    name: 'Mira Spyder',
+    classLabel: 'Open Roadster',
+    price: 24000,
+    maxSpeed: 530,
+    accel: 515,
+    handling: 3.45,
+    driftGrip: 0.93,
+    maxHealth: 90,
+    width: 27,
+    length: 50,
+    defaultPaint: '#1E6B52',
+    description: 'Featherweight convertible engineered for razor-sharp downtown alley turns.',
+  },
+  interceptor: {
+    id: 'interceptor',
+    name: 'Coastline Interceptor',
+    classLabel: 'Pursuit Sedan',
+    price: 40000,
+    maxSpeed: 560,
+    accel: 505,
+    handling: 3.05,
+    driftGrip: 0.94,
+    maxHealth: 165,
+    width: 30,
+    length: 58,
+    defaultPaint: '#2A3342',
+    description: 'Reinforced chassis with high ram resistance and active strobe bar on boost.',
+  },
+  supercar: {
+    id: 'supercar',
+    name: 'Helios Apex',
+    classLabel: 'Hyper Coupe',
+    price: 75000,
+    maxSpeed: 640,
+    accel: 610,
+    handling: 3.55,
+    driftGrip: 0.95,
+    maxHealth: 115,
+    width: 30,
+    length: 56,
+    defaultPaint: '#E85D2A',
+    description: 'Low-slung harbor runaway built to outrun five-star coastal pursuit units.',
+  },
+};
+
+export const VEHICLE_ORDER: VehicleId[] = ['coupe', 'muscle', 'roadster', 'interceptor', 'supercar'];
+
+export const PAINT_SWATCHES: { name: string; hex: string }[] = [
+  { name: 'Sunset Crimson', hex: '#C83E2B' },
+  { name: 'Blaze Orange', hex: '#E85D2A' },
+  { name: 'Amber Gold', hex: '#D97706' },
+  { name: 'Harbor Emerald', hex: '#1E6B52' },
+  { name: 'Pacific Teal', hex: '#1D6B82' },
+  { name: 'Midnight Slate', hex: '#2A3342' },
+  { name: 'Ivory Pearl', hex: '#D8DEE6' },
+  { name: 'Burgundy Wine', hex: '#7A2334' },
+];
+
+export interface PlayerProfile {
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+  cash: number;
+  score: number;
+  respect: number;
+  heistsCompleted: number;
+  escapesCompleted: number;
+  selectedVehicle: VehicleId;
+  selectedPaint: string;
+  unlockedVehicles: VehicleId[];
+  controlMode: ControlMode;
+  isPublicLeaderboard: boolean;
+}
+
+export type LicenseEdition = 'trial' | 'full';
+
+export const GAME_TRIAL_PRICE_INR = 59;
+export const GAME_TRIAL_DURATION_SEC = 3600; // 1 hour
+export const GAME_PRICE_INR = 573;
+export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
+
+export const TRIAL_PERKS: string[] = [
+  '1 full hour (60 minutes) of online Sunline City gameplay',
+  'Real-time multiplayer lobby with keyboard & joystick controls',
+  'Live session timer — upgrade anytime to keep your progress',
+];
+
+export const FULL_GAME_PERKS: string[] = [
+  'Unlimited lifetime access across all four coastal districts',
+  'Real-time online multiplayer lobby with live player tracking',
+  'Keyboard, USB/Bluetooth controller, and touch joystick support',
+  'Cloud saves, garage unlocks, run history & global leaderboard',
+];
+
+export type OrderSettlementStatus =
+  | 'pending_verification'
+  | 'approved'
+  | 'rejected'
+  | 'demo_recorded';
+
+export const UPI_ID_RE = /^[a-zA-Z0-9._\-]{2,64}@[a-zA-Z0-9]{2,32}$/;
+export const UTR_RE = /^[A-Z0-9]{8,32}$/;
+export const QR_DATA_URL_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_QR_DATA_URL_LEN = 180000;
+export const DEFAULT_OWNER_QR_PATH = '/assets/aistudio/upi_qr_only.png';
+
+export interface StoreUpiConfig {
+  upiId: string;
+  payeeName: string;
+  note: string;
+  qrImageDataUrl?: string;
+  updatedAtMs: number;
+}
+
+export const DEFAULT_UPI_CONFIG: StoreUpiConfig = {
+  upiId: 'aravindkumarrf@oksbi',
+  payeeName: 'Sunline City',
+  note: 'Scan to pay with any UPI app, then enter your UTR ID below.',
+  qrImageDataUrl: DEFAULT_OWNER_QR_PATH,
+  updatedAtMs: 0,
+};
+
+export function isSafeQrSrc(src: string | undefined | null): src is string {
+  if (!src) return false;
+  if (src === DEFAULT_OWNER_QR_PATH) return true;
+  return src.length <= MAX_QR_DATA_URL_LEN && QR_DATA_URL_RE.test(src);
+}
+
+export interface GameLicense {
+  uid: string;
+  email: string;
+  edition: LicenseEdition;
+  priceInr: number;
+  durationSec: number; // 3600 for trial, 0 for lifetime
+  currency: 'INR';
+  orderCode: string;
+  status: 'active';
+  checkoutMode: 'upi_manual' | 'demo';
+  purchasedAtMs: number;
+  expiresAtMs: number | null; // null for lifetime full game
+}
+
+export interface SaleOrder {
+  id: string;
+  orderCode: string;
+  buyerUid: string;
+  buyerEmail: string;
+  buyerName: string;
+  edition: LicenseEdition;
+  amountInr: number;
+  currency: 'INR';
+  paymentMethod: 'upi_manual' | 'demo';
+  utr: string;
+  settlementStatus: OrderSettlementStatus;
+  reviewNote?: string;
+  payoutAccount: string;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface RunSessionRecord {
+  id: string;
+  uid: string;
+  displayName: string;
+  cashEarned: number;
+  scoreEarned: number;
+  heistsDone: number;
+  maxWanted: number;
+  durationSec: number;
+  vehicle: VehicleId;
+  controlUsed: ControlUsed;
+  createdAtMs: number;
+}
+
+export interface RemotePlayerState {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  inVehicle: boolean;
+  vehicleType: VehicleId;
+  paint: string;
+  wanted: number;
+  health: number;
+  carryingLoot: boolean;
+  isBoosting: boolean;
+  updatedAt: number;
+}
+
+export interface GameTask {
+  id: string;
+  title: string;
+  description: string;
+  metric: 'heists' | 'driftPoints' | 'escapes' | 'takedowns' | 'topSpeedMph';
+  target: number;
+  rewardCash: number;
+  rewardScore: number;
+  rewardRespect: number;
+}
+
+export const GAME_TASKS: GameTask[] = [
+  {
+    id: 'first-drop',
+    title: 'First Score',
+    description: 'Pick up a golden vault drop and deliver it safely.',
+    metric: 'heists',
+    target: 1,
+    rewardCash: 3000,
+    rewardScore: 500,
+    rewardRespect: 150,
+  },
+  {
+    id: 'drift-king',
+    title: 'Drift King',
+    description: 'Chain power slides with Space or A to earn 1,200 drift points.',
+    metric: 'driftPoints',
+    target: 1200,
+    rewardCash: 2500,
+    rewardScore: 400,
+    rewardRespect: 120,
+  },
+  {
+    id: 'speed-demon',
+    title: 'Coastal Velocity',
+    description: 'Hit 125 MPH in any car using Nitro Boost (Shift or Y).',
+    metric: 'topSpeedMph',
+    target: 125,
+    rewardCash: 2000,
+    rewardScore: 350,
+    rewardRespect: 100,
+  },
+  {
+    id: 'clean-escape',
+    title: 'Clean Getaway',
+    description: 'Outrun a police pursuit until your wanted heat clears.',
+    metric: 'escapes',
+    target: 1,
+    rewardCash: 4000,
+    rewardScore: 650,
+    rewardRespect: 200,
+  },
+  {
+    id: 'street-enforcer',
+    title: 'Roadblock Breaker',
+    description: 'Disable 2 chasing patrol cruisers with your weapon.',
+    metric: 'takedowns',
+    target: 2,
+    rewardCash: 6000,
+    rewardScore: 900,
+    rewardRespect: 280,
+  },
+  {
+    id: 'grand-heist',
+    title: 'Harbor Mastermind',
+    description: 'Complete 3 vault heist deliveries across Sunline City.',
+    metric: 'heists',
+    target: 3,
+    rewardCash: 12000,
+    rewardScore: 1800,
+    rewardRespect: 500,
+  },
+];
+
+export interface TaskProgressStats {
+  heists: number;
+  driftPoints: number;
+  escapes: number;
+  takedowns: number;
+  topSpeedMph: number;
+}
+
+export interface GameHudSnapshot {
+  phase: 'TITLE' | 'PLAYING' | 'PAUSED' | 'BUSTED';
+  cash: number;
+  sessionCash: number;
+  score: number;
+  respect: number;
+  health: number;
+  maxHealth: number;
+  armor: number;
+  nitro: number;
+  speedMph: number;
+  wanted: number;
+  escapeTimer: number;
+  inVehicle: boolean;
+  vehicleName: string;
+  vehicleId: VehicleId;
+  vehicleHealth: number;
+  vehicleMaxHealth: number;
+  canEnterVehicle: boolean;
+  nearbyVehicleName: string;
+  carryingLoot: boolean;
+  lootValue: number;
+  objectiveLabel: string;
+  objectiveDistance: number;
+  districtName: string;
+  heistsCompleted: number;
+  onlineCount: number;
+  wsConnected: boolean;
+  activeControl: ControlUsed;
+  gamepadConnected: boolean;
+  gamepadName: string;
+  comboText: string;
+  alertText: string;
+  bustedReason: string;
+  timeOfDay: TimeOfDay;
+  muted: boolean;
+  taskStats: TaskProgressStats;
+}
+
+export interface ServerToClientMessage {
+  type: 'welcome' | 'state:init' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'event:feed' | 'pong';
+  selfId?: string;
+  players?: RemotePlayerState[];
+  player?: RemotePlayerState;
+  id?: string;
+  x?: number;
+  y?: number;
+  angle?: number;
+  text?: string;
+  author?: string;
+  timestamp?: number;
+}
+
+export interface ClientToServerMessage {
+  type: 'player:join' | 'player:update' | 'fx:shot' | 'event:announce' | 'ping';
+  name?: string;
+  x?: number;
+  y?: number;
+  angle?: number;
+  speed?: number;
+  inVehicle?: boolean;
+  vehicleType?: VehicleId;
+  paint?: string;
+  wanted?: number;
+  health?: number;
+  carryingLoot?: boolean;
+  isBoosting?: boolean;
+  text?: string;
+}
+
+export function getDistrictName(x: number, y: number): string {
+  if (x < 340) return 'West Shore Pier';
+  if (x < 1060) return 'Oceanfront Strip';
+  if (x < 2100 && y < 1260) return 'Downtown Plaza';
+  if (x < 2100) return 'Palm Park';
+  return 'Harbor Docks';
+}

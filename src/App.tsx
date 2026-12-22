@@ -1,0 +1,1043 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { Gamepad2, Keyboard, Lock, LogOut, Play } from 'lucide-react';
+import {
+  approveUpiOrder,
+  auth,
+  ensurePlayerProfile,
+  fetchGameLicense,
+  fetchLeaderboard,
+  fetchMyOrders,
+  fetchOwnerOrders,
+  fetchPlayerSessions,
+  fetchStoreUpiConfig,
+  recordGameSession,
+  rejectUpiOrder,
+  saveGarageSelection,
+  savePlayerProgress,
+  saveStoreUpiConfig,
+  signInWithGoogle,
+  signOutUser,
+  submitUpiPaymentRequest,
+} from './firebase';
+import { SunlineEngine, type FeedItem } from './game/engine';
+import {
+  DEFAULT_UPI_CONFIG,
+  GAME_PRICE_INR,
+  GAME_TASKS,
+  GAME_TRIAL_PRICE_INR,
+  SELLER_PAYOUT_EMAIL,
+  VEHICLE_SPECS,
+  type ControlUsed,
+  type GameHudSnapshot,
+  type GameLicense,
+  type LicenseEdition,
+  type PlayerProfile,
+  type RunSessionRecord,
+  type SaleOrder,
+  type StoreUpiConfig,
+  type TaskProgressStats,
+  type TimeOfDay,
+  type VehicleId,
+} from './game/types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { GameHud } from './components/GameHud';
+import { PurchaseModal } from './components/PurchaseModal';
+import { VirtualJoystick } from './components/VirtualJoystick';
+import { WebsiteSections } from './components/WebsiteSections';
+
+const IMG_HERO = '/src/assets/images/sunline_hero_backdrop_1797870176184.jpg';
+
+const INITIAL_HUD: GameHudSnapshot = {
+  phase: 'TITLE',
+  cash: 2500,
+  sessionCash: 0,
+  score: 0,
+  respect: 0,
+  health: 100,
+  maxHealth: 100,
+  armor: 50,
+  nitro: 100,
+  speedMph: 0,
+  wanted: 0,
+  escapeTimer: 0,
+  inVehicle: true,
+  vehicleName: 'Solstice GT',
+  vehicleId: 'coupe',
+  vehicleHealth: 100,
+  vehicleMaxHealth: 100,
+  canEnterVehicle: false,
+  nearbyVehicleName: '',
+  carryingLoot: false,
+  lootValue: 0,
+  objectiveLabel: 'Heist: Central Reserve Vault',
+  objectiveDistance: 120,
+  districtName: 'Oceanfront Strip',
+  heistsCompleted: 0,
+  onlineCount: 1,
+  wsConnected: false,
+  activeControl: 'keyboard',
+  gamepadConnected: false,
+  gamepadName: '',
+  comboText: '',
+  alertText: '',
+  bustedReason: '',
+  timeOfDay: 'golden',
+  muted: false,
+  taskStats: {
+    heists: 0,
+    driftPoints: 0,
+    escapes: 0,
+    takedowns: 0,
+    topSpeedMph: 0,
+  },
+};
+
+interface StoredTaskData {
+  claimedIds: string[];
+  driftPoints: number;
+  takedowns: number;
+  topSpeedMph: number;
+}
+
+const EMPTY_TASK_DATA: StoredTaskData = {
+  claimedIds: [],
+  driftPoints: 0,
+  takedowns: 0,
+  topSpeedMph: 0,
+};
+
+function taskStorageKey(uid: string | undefined): string {
+  return `sunline_tasks_v1_${uid ?? 'guest'}`;
+}
+
+function loadStoredTaskData(uid: string | undefined): StoredTaskData {
+  try {
+    const raw = window.localStorage.getItem(taskStorageKey(uid));
+    if (!raw) return EMPTY_TASK_DATA;
+    const parsed = JSON.parse(raw) as Partial<StoredTaskData>;
+    return {
+      claimedIds: Array.isArray(parsed.claimedIds)
+        ? parsed.claimedIds.filter((id): id is string => typeof id === 'string')
+        : [],
+      driftPoints: typeof parsed.driftPoints === 'number' ? Math.max(0, parsed.driftPoints) : 0,
+      takedowns: typeof parsed.takedowns === 'number' ? Math.max(0, parsed.takedowns) : 0,
+      topSpeedMph: typeof parsed.topSpeedMph === 'number' ? Math.max(0, parsed.topSpeedMph) : 0,
+    };
+  } catch {
+    return EMPTY_TASK_DATA;
+  }
+}
+
+function saveStoredTaskData(uid: string | undefined, data: StoredTaskData): void {
+  try {
+    window.localStorage.setItem(taskStorageKey(uid), JSON.stringify(data));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+function MainApp() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<SunlineEngine | null>(null);
+  const profileRef = useRef<PlayerProfile | null>(null);
+  const saveTimeoutRef = useRef<number | null>(null);
+
+  const [isPlayingView, setIsPlayingView] = useState(false);
+  const [hud, setHud] = useState<GameHudSnapshot>(INITIAL_HUD);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [showVirtualJoystick, setShowVirtualJoystick] = useState(false);
+
+  // Auth & cloud profile state
+  const [authReady, setAuthReady] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [license, setLicense] = useState<GameLicense | null>(null);
+  const [licenseLoading, setLicenseLoading] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Purchase modal state
+  const [purchaseOpen, setPurchaseOpen] = useState(false);
+  const [purchasePlan, setPurchasePlan] = useState<LicenseEdition>('trial');
+  const [purchaseBusy, setPurchaseBusy] = useState(false);
+  const [purchaseError, setPurchaseError] = useState('');
+  const [pendingJoystick, setPendingJoystick] = useState<boolean | undefined>(undefined);
+  const [trialRemainingSec, setTrialRemainingSec] = useState<number | null>(null);
+
+  // Store owner UPI config & approval ledger state
+  const [upiConfig, setUpiConfig] = useState<StoreUpiConfig>(DEFAULT_UPI_CONFIG);
+  const [myOrders, setMyOrders] = useState<SaleOrder[]>([]);
+  const [ownerOrders, setOwnerOrders] = useState<SaleOrder[]>([]);
+  const [ownerOrdersLoading, setOwnerOrdersLoading] = useState(false);
+  const [ownerActionBusyId, setOwnerActionBusyId] = useState<string | null>(null);
+  const [upiSaveBusy, setUpiSaveBusy] = useState(false);
+  const [upiSaveMessage, setUpiSaveMessage] = useState('');
+  const [upiSaveError, setUpiSaveError] = useState('');
+
+  // Guest fallback local state (never persisted to Firestore unless signed in)
+  const [localCash, setLocalCash] = useState(2500);
+  const [localVehicle, setLocalVehicle] = useState<VehicleId>('coupe');
+  const [localPaint, setLocalPaint] = useState('#C83E2B');
+  const [localUnlocked, setLocalUnlocked] = useState<VehicleId[]>(['coupe']);
+
+  // Leaderboard & Run history
+  const [leaderboard, setLeaderboard] = useState<PlayerProfile[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [sessions, setSessions] = useState<RunSessionRecord[]>([]);
+
+  // City Tasks state (persisted per uid in localStorage)
+  const [claimedTaskIds, setClaimedTaskIds] = useState<string[]>([]);
+  const [savedExtraStats, setSavedExtraStats] = useState<{
+    driftPoints: number;
+    takedowns: number;
+    topSpeedMph: number;
+  }>({ driftPoints: 0, takedowns: 0, topSpeedMph: 0 });
+  const extraStatsRef = useRef(savedExtraStats);
+  const claimedIdsRef = useRef(claimedTaskIds);
+
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+
+  useEffect(() => {
+    extraStatsRef.current = savedExtraStats;
+  }, [savedExtraStats]);
+
+  useEffect(() => {
+    claimedIdsRef.current = claimedTaskIds;
+  }, [claimedTaskIds]);
+
+  // Load saved task progress & claimed IDs whenever signed-in account changes
+  useEffect(() => {
+    const stored = loadStoredTaskData(user?.uid);
+    setClaimedTaskIds(stored.claimedIds);
+    const nextExtra = {
+      driftPoints: stored.driftPoints,
+      takedowns: stored.takedowns,
+      topSpeedMph: stored.topSpeedMph,
+    };
+    setSavedExtraStats(nextExtra);
+    extraStatsRef.current = nextExtra;
+    claimedIdsRef.current = stored.claimedIds;
+    engineRef.current?.seedTaskStats(nextExtra);
+  }, [user?.uid]);
+
+  // Persist task progress only when a metric strictly increases
+  useEffect(() => {
+    const current = extraStatsRef.current;
+    const nextDrift = Math.max(current.driftPoints, hud.taskStats.driftPoints);
+    const nextTakedowns = Math.max(current.takedowns, hud.taskStats.takedowns);
+    const nextSpeed = Math.max(current.topSpeedMph, hud.taskStats.topSpeedMph);
+    if (
+      nextDrift > current.driftPoints ||
+      nextTakedowns > current.takedowns ||
+      nextSpeed > current.topSpeedMph
+    ) {
+      const updated = {
+        driftPoints: nextDrift,
+        takedowns: nextTakedowns,
+        topSpeedMph: nextSpeed,
+      };
+      extraStatsRef.current = updated;
+      setSavedExtraStats(updated);
+      saveStoredTaskData(user?.uid, {
+        claimedIds: claimedIdsRef.current,
+        ...updated,
+      });
+    }
+  }, [hud.taskStats.driftPoints, hud.taskStats.takedowns, hud.taskStats.topSpeedMph, user?.uid]);
+
+  const loadLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    try {
+      const rows = await fetchLeaderboard(15);
+      setLeaderboard(rows);
+    } catch {
+      // Errors logged by handleFirestoreError
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  const loadSessions = useCallback(async (uid: string) => {
+    try {
+      const rows = await fetchPlayerSessions(uid);
+      setSessions(rows);
+    } catch {
+      // Errors logged by handleFirestoreError
+    }
+  }, []);
+
+  const loadOwnerOrders = useCallback(async () => {
+    setOwnerOrdersLoading(true);
+    try {
+      const rows = await fetchOwnerOrders();
+      setOwnerOrders(rows);
+    } catch {
+      // Errors logged by handleFirestoreError
+    } finally {
+      setOwnerOrdersLoading(false);
+    }
+  }, []);
+
+  const loadMyOrders = useCallback(async (uid: string) => {
+    try {
+      const rows = await fetchMyOrders(uid);
+      setMyOrders(rows);
+    } catch {
+      // Errors logged by handleFirestoreError
+    }
+  }, []);
+
+  const loadUpiConfig = useCallback(async () => {
+    const cfg = await fetchStoreUpiConfig();
+    setUpiConfig(cfg);
+  }, []);
+
+  // Auth state observer
+  useEffect(() => {
+    void loadUpiConfig();
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        setLicenseLoading(true);
+        try {
+          const [p, lic] = await Promise.all([
+            ensurePlayerProfile(nextUser),
+            fetchGameLicense(nextUser.uid),
+          ]);
+          setProfile(p);
+          setLicense(lic);
+          setAuthError('');
+          void loadSessions(nextUser.uid);
+          void loadLeaderboard();
+          void loadMyOrders(nextUser.uid);
+          if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
+            void loadOwnerOrders();
+          } else {
+            setOwnerOrders([]);
+          }
+        } catch (err) {
+          console.error('Failed to initialize player profile:', err);
+          setAuthError('Could not load your saved profile.');
+        } finally {
+          setLicenseLoading(false);
+        }
+      } else {
+        setProfile(null);
+        setLicense(null);
+        setSessions([]);
+        setMyOrders([]);
+        setOwnerOrders([]);
+      }
+    });
+    void loadLeaderboard();
+    return unsub;
+  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadSessions, loadUpiConfig]);
+
+  // Live 1-hour trial countdown anchored to server purchasedAt timestamp
+  useEffect(() => {
+    if (!license || license.edition !== 'trial' || !license.expiresAtMs) {
+      setTrialRemainingSec(null);
+      return;
+    }
+    const expiresAt = license.expiresAtMs;
+    const tick = () => {
+      const rem = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+      setTrialRemainingSec(rem);
+      if (rem <= 0 && isPlayingView) {
+        engineRef.current?.pauseGame();
+        setIsPlayingView(false);
+        setPurchasePlan('full');
+        setPurchaseError('');
+        setPurchaseOpen(true);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [license, isPlayingView]);
+
+  // Initialize Canvas Game Engine once
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const engine = new SunlineEngine(canvas, {
+      onHudUpdate: (snapshot) => setHud(snapshot),
+      onFeedEvent: (item) =>
+        setFeed((prev) => [...prev.slice(-4), item]),
+      onProgressSave: (delta) => {
+        const currentProfile = profileRef.current;
+        if (currentProfile) {
+          const updated: PlayerProfile = {
+            ...currentProfile,
+            cash: delta.cash,
+            score: delta.score,
+            respect: delta.respect,
+            heistsCompleted: delta.heistsCompleted,
+            escapesCompleted: delta.escapesCompleted,
+          };
+          setProfile(updated);
+          profileRef.current = updated;
+          // Debounce writes (>= 1.2s) for Firestore quota efficiency
+          if (saveTimeoutRef.current !== null) {
+            window.clearTimeout(saveTimeoutRef.current);
+          }
+          saveTimeoutRef.current = window.setTimeout(() => {
+            void savePlayerProgress(updated).catch(() => {});
+          }, 1200);
+        } else {
+          setLocalCash(delta.cash);
+        }
+      },
+      onRunEnded: (summary: {
+        cashEarned: number;
+        scoreEarned: number;
+        heistsDone: number;
+        maxWanted: number;
+        durationSec: number;
+        vehicle: VehicleId;
+        controlUsed: ControlUsed;
+      }) => {
+        const currentProfile = profileRef.current;
+        if (currentProfile) {
+          void savePlayerProgress(currentProfile)
+            .then(() => recordGameSession(currentProfile, summary))
+            .then(() => {
+              void loadSessions(currentProfile.uid);
+              void loadLeaderboard();
+            })
+            .catch(() => {});
+        }
+      },
+    });
+
+    engineRef.current = engine;
+    engine.seedTaskStats(extraStatsRef.current);
+    engine.start();
+
+    // Auto-enable touch joystick on touch-capable small viewports
+    if (window.matchMedia('(pointer: coarse)').matches) {
+      setShowVirtualJoystick(true);
+    }
+
+    return () => {
+      if (saveTimeoutRef.current !== null) {
+        window.clearTimeout(saveTimeoutRef.current);
+      }
+      engine.destroy();
+      engineRef.current = null;
+    };
+  }, [loadLeaderboard, loadSessions]);
+
+  // Attach minimap canvas whenever entering play mode
+  useEffect(() => {
+    engineRef.current?.setMinimapCanvas(isPlayingView ? minimapRef.current : null);
+  }, [isPlayingView]);
+
+  // Sync player identity & garage selection into running game engine
+  useEffect(() => {
+    if (!engineRef.current) return;
+    if (profile) {
+      engineRef.current.setPlayerIdentity({
+        name: profile.displayName,
+        cash: profile.cash,
+        score: profile.score,
+        respect: profile.respect,
+        heistsCompleted: profile.heistsCompleted,
+        escapesCompleted: profile.escapesCompleted,
+        selectedVehicle: profile.selectedVehicle,
+        selectedPaint: profile.selectedPaint,
+      });
+    } else {
+      engineRef.current.setPlayerIdentity({
+        name: 'Guest Driver',
+        cash: localCash,
+        score: 0,
+        respect: 0,
+        heistsCompleted: 0,
+        escapesCompleted: 0,
+        selectedVehicle: localVehicle,
+        selectedPaint: localPaint,
+      });
+    }
+  }, [profile, localCash, localVehicle, localPaint]);
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError('Google sign-in failed. Please allow popups and try again.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOutUser();
+    setLicense(null);
+    setMyOrders([]);
+    setOwnerOrders([]);
+    setIsPlayingView(false);
+  };
+
+  const handleOpenPurchase = (plan: LicenseEdition = 'trial') => {
+    setPurchasePlan(plan);
+    setPurchaseError('');
+    setPurchaseOpen(true);
+    void loadUpiConfig();
+    if (user) {
+      void loadMyOrders(user.uid);
+    }
+  };
+
+  const handleSubmitUpiPayment = async (
+    edition: LicenseEdition,
+    orderCode: string,
+    utr: string
+  ) => {
+    if (!user || !profile) {
+      setPurchaseError('Please sign in with your Gmail account first.');
+      return;
+    }
+    setPurchaseBusy(true);
+    setPurchaseError('');
+    try {
+      const order = await submitUpiPaymentRequest(user, edition, profile, orderCode, utr);
+      setMyOrders((prev) => [order, ...prev]);
+      if (user.email === SELLER_PAYOUT_EMAIL && user.emailVerified) {
+        void loadOwnerOrders();
+      }
+    } catch (err) {
+      setPurchaseError(
+        err instanceof Error ? err.message : 'Could not submit payment proof. Please try again.'
+      );
+    } finally {
+      setPurchaseBusy(false);
+    }
+  };
+
+  const handleRefreshAccessStatus = async () => {
+    if (!user) return;
+    setLicenseLoading(true);
+    try {
+      const [lic, orders] = await Promise.all([
+        fetchGameLicense(user.uid),
+        fetchMyOrders(user.uid),
+      ]);
+      setLicense(lic);
+      setMyOrders(orders);
+    } catch {
+      // Logged in handleFirestoreError
+    } finally {
+      setLicenseLoading(false);
+    }
+  };
+
+  const handleSaveUpiConfig = async (input: {
+    upiId: string;
+    payeeName: string;
+    note: string;
+    qrImageDataUrl?: string;
+  }) => {
+    setUpiSaveBusy(true);
+    setUpiSaveError('');
+    setUpiSaveMessage('');
+    try {
+      const saved = await saveStoreUpiConfig(input);
+      setUpiConfig(saved);
+      setUpiSaveMessage('Payment QR & UPI details saved and live on checkout.');
+    } catch (err) {
+      setUpiSaveError(err instanceof Error ? err.message : 'Could not save payment details.');
+    } finally {
+      setUpiSaveBusy(false);
+    }
+  };
+
+  const handleApproveOrder = async (order: SaleOrder) => {
+    setOwnerActionBusyId(order.id);
+    try {
+      await approveUpiOrder(order);
+      await loadOwnerOrders();
+      if (user && order.buyerUid === user.uid) {
+        void handleRefreshAccessStatus();
+      }
+    } catch (err) {
+      setUpiSaveError(err instanceof Error ? err.message : 'Failed to approve order.');
+    } finally {
+      setOwnerActionBusyId(null);
+    }
+  };
+
+  const handleRejectOrder = async (order: SaleOrder) => {
+    setOwnerActionBusyId(order.id);
+    try {
+      await rejectUpiOrder(order);
+      await loadOwnerOrders();
+      if (user && order.buyerUid === user.uid) {
+        void handleRefreshAccessStatus();
+      }
+    } catch (err) {
+      setUpiSaveError(err instanceof Error ? err.message : 'Failed to reject order.');
+    } finally {
+      setOwnerActionBusyId(null);
+    }
+  };
+
+  const hasValidPlayAccess = Boolean(
+    user &&
+      license &&
+      (license.edition === 'full' ||
+        (license.expiresAtMs !== null && license.expiresAtMs > Date.now()))
+  );
+
+  const handleLaunchGame = (enableVirtualJoystick?: boolean) => {
+    // Enforce Gmail sign-in + active trial/full license before playing
+    if (!hasValidPlayAccess) {
+      setPendingJoystick(enableVirtualJoystick);
+      setPurchasePlan(license?.edition === 'trial' ? 'full' : 'trial');
+      setPurchaseError('');
+      setPurchaseOpen(true);
+      return;
+    }
+    const useJoy = enableVirtualJoystick ?? pendingJoystick;
+    setPendingJoystick(undefined);
+    if (typeof useJoy === 'boolean') {
+      setShowVirtualJoystick(useJoy);
+    }
+    setPurchaseOpen(false);
+    setIsPlayingView(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    engineRef.current?.startGame();
+  };
+
+  const handleExitToSite = () => {
+    engineRef.current?.pauseGame();
+    setIsPlayingView(false);
+    void loadLeaderboard();
+  };
+
+  const handleSelectOrBuyVehicle = async (id: VehicleId) => {
+    const spec = VEHICLE_SPECS[id];
+    if (profile) {
+      const already = profile.unlockedVehicles.includes(id);
+      if (!already && profile.cash < spec.price) return;
+      const nextCash = already ? profile.cash : profile.cash - spec.price;
+      const nextUnlocked = already ? profile.unlockedVehicles : [...profile.unlockedVehicles, id];
+      const nextProfile: PlayerProfile = {
+        ...profile,
+        cash: nextCash,
+        selectedVehicle: id,
+        unlockedVehicles: nextUnlocked,
+      };
+      setProfile(nextProfile);
+      await saveGarageSelection(profile.uid, id, profile.selectedPaint, nextUnlocked, nextCash).catch(() => {});
+    } else {
+      const already = localUnlocked.includes(id);
+      if (!already && localCash < spec.price) return;
+      if (!already) {
+        setLocalCash((c) => c - spec.price);
+        setLocalUnlocked((prev) => [...prev, id]);
+      }
+      setLocalVehicle(id);
+    }
+  };
+
+  const handleSelectPaint = async (hex: string) => {
+    if (profile) {
+      const nextProfile: PlayerProfile = { ...profile, selectedPaint: hex };
+      setProfile(nextProfile);
+      await saveGarageSelection(
+        profile.uid,
+        profile.selectedVehicle,
+        hex,
+        profile.unlockedVehicles,
+        profile.cash
+      ).catch(() => {});
+    } else {
+      setLocalPaint(hex);
+    }
+  };
+
+  const handleCycleTime = (next: TimeOfDay) => {
+    engineRef.current?.setTimeOfDay(next);
+  };
+
+  const handleToggleMute = () => {
+    engineRef.current?.toggleMute();
+  };
+
+  const mergedTaskStats: TaskProgressStats = {
+    heists: Math.max(profile?.heistsCompleted ?? 0, hud.taskStats.heists),
+    escapes: Math.max(profile?.escapesCompleted ?? 0, hud.taskStats.escapes),
+    driftPoints: Math.max(savedExtraStats.driftPoints, hud.taskStats.driftPoints),
+    takedowns: Math.max(savedExtraStats.takedowns, hud.taskStats.takedowns),
+    topSpeedMph: Math.max(savedExtraStats.topSpeedMph, hud.taskStats.topSpeedMph),
+  };
+
+  const handleClaimTask = (taskId: string) => {
+    const task = GAME_TASKS.find((t) => t.id === taskId);
+    if (!task || claimedIdsRef.current.includes(taskId)) return;
+    if (mergedTaskStats[task.metric] < task.target) return;
+
+    const nextClaimed = [...claimedIdsRef.current, taskId];
+    claimedIdsRef.current = nextClaimed;
+    setClaimedTaskIds(nextClaimed);
+    saveStoredTaskData(user?.uid, {
+      claimedIds: nextClaimed,
+      ...extraStatsRef.current,
+    });
+
+    if (engineRef.current) {
+      engineRef.current.awardTaskReward({
+        title: task.title,
+        cash: task.rewardCash,
+        score: task.rewardScore,
+        respect: task.rewardRespect,
+      });
+    } else if (profileRef.current) {
+      const updated: PlayerProfile = {
+        ...profileRef.current,
+        cash: profileRef.current.cash + task.rewardCash,
+        score: profileRef.current.score + task.rewardScore,
+        respect: profileRef.current.respect + task.rewardRespect,
+      };
+      setProfile(updated);
+      profileRef.current = updated;
+      void savePlayerProgress(updated).catch(() => {});
+    } else {
+      setLocalCash((c) => c + task.rewardCash);
+    }
+  };
+
+  const activeVehicle = profile?.selectedVehicle ?? localVehicle;
+  const activePaint = profile?.selectedPaint ?? localPaint;
+  const activeUnlocked = profile?.unlockedVehicles ?? localUnlocked;
+
+  return (
+    <div className="min-h-screen bg-[#0B0F14] text-[#F1F5F9]">
+      {/* Live Open-World Game Canvas (stays mounted so WebSocket & city stay warm) */}
+      <canvas
+        ref={canvasRef}
+        className={`fixed inset-0 h-full w-full block ${
+          isPlayingView ? 'z-10 opacity-100 pointer-events-auto' : '-z-10 opacity-0 pointer-events-none'
+        }`}
+      />
+
+      {/* Active Play Mode HUD & Virtual Joystick */}
+      {isPlayingView && (
+        <>
+          <GameHud
+            hud={hud}
+            minimapRef={minimapRef}
+            feed={feed}
+            showVirtualJoystick={showVirtualJoystick}
+            trialRemainingSec={trialRemainingSec}
+            onToggleVirtualJoystick={() => setShowVirtualJoystick((v) => !v)}
+            onToggleMute={handleToggleMute}
+            onCycleTime={handleCycleTime}
+            onPause={() => engineRef.current?.pauseGame()}
+            onResume={() => engineRef.current?.resumeGame()}
+            onRespawn={() => engineRef.current?.resetRun()}
+            onExitToSite={handleExitToSite}
+            claimedTaskIds={claimedTaskIds}
+            onClaimTask={handleClaimTask}
+          />
+          {showVirtualJoystick && hud.phase === 'PLAYING' && engineRef.current && (
+            <VirtualJoystick
+              virtualRef={engineRef.current.input.virtual}
+              inVehicle={hud.inVehicle}
+              canEnterVehicle={hud.canEnterVehicle}
+              onEnterExit={() => engineRef.current?.input.triggerVirtualEnter()}
+            />
+          )}
+        </>
+      )}
+
+      {/* Website View (Hero + Garage + Controls + Districts + Leaderboard) */}
+      {!isPlayingView && (
+        <div className="relative z-10">
+          {/* 3-Zone Top Bar Contract */}
+          <header className="sticky top-0 z-30 bg-[#0B0F14]/88 backdrop-blur-md border-b border-white/8">
+            <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+              {/* Zone 1: Single wordmark */}
+              <a
+                href="#top"
+                className="font-display text-2xl font-bold tracking-tight text-[#F1F5F9] whitespace-nowrap shrink-0"
+              >
+                Sunline City
+              </a>
+
+              {/* Zone 2: Clean single-line text nav links */}
+              <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA7B8]">
+                <a href="#buy" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                  Buy Game
+                </a>
+                <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                  Tasks
+                </a>
+                <a href="#garage" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                  Garage
+                </a>
+                <a href="#controls" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                  Controls
+                </a>
+                <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                  Leaderboard
+                </a>
+              </nav>
+
+              {/* Zone 3: Single primary action */}
+              <div className="flex items-center gap-3 shrink-0">
+                {user ? (
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="px-4 py-2 text-xs font-semibold text-[#F1F5F9] bg-[#18212D] hover:bg-[#243245] border border-white/12 rounded-md flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span className="max-w-[120px] truncate">{profile?.displayName || user.email || 'Signed In'}</span>
+                    <LogOut className="w-3.5 h-3.5 text-[#9AA7B8]" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={authBusy || !authReady}
+                    onClick={handleSignIn}
+                    className="px-4 py-2 text-xs font-semibold text-[#0B0F14] bg-[#F1F5F9] hover:bg-white rounded-md transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+                  >
+                    {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Hero Section */}
+          <section id="top" className="relative min-h-[580px] lg:min-h-[680px] flex items-center overflow-hidden bg-[#0B0F14]">
+            <img
+              src={IMG_HERO}
+              alt="Sunline City golden-hour coastal skyline and sports coupe drifting along the oceanfront boulevard"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-center"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#0B0F14]/95 via-[#0B0F14]/70 to-[#0B0F14]/15" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F14] via-transparent to-[#0B0F14]/35" />
+
+            <div className="relative max-w-6xl mx-auto px-6 py-20 w-full">
+              <div className="max-w-xl space-y-6">
+                <div className="text-xs font-medium text-[#E5A93B] flex items-center gap-2">
+                  <span>Open-world multiplayer</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">{hud.onlineCount} online now</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Keyboard &amp; Joystick</span>
+                </div>
+
+                <h1
+                  className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[0.98]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Run the Coastline in Sunline City
+                </h1>
+
+                <p className="text-base sm:text-lg text-[#CBD5E1] leading-relaxed max-w-lg">
+                  Steal custom coupes, pull off vault drops across four coastal districts, outrun five-star police chases, and cruise live with other players right in your browser.
+                </p>
+
+                {authError && (
+                  <p className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/40 border border-[#EF4444]/40 px-3 py-2 rounded-md">
+                    {authError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3 pt-2">
+                  {hasValidPlayAccess ? (
+                    <button
+                      type="button"
+                      onClick={() => handleLaunchGame()}
+                      className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      Play Online
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        disabled={licenseLoading}
+                        onClick={() => handleOpenPurchase(license?.edition === 'trial' ? 'full' : 'trial')}
+                        className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-70"
+                      >
+                        <Lock className="w-4 h-4" />
+                        {licenseLoading
+                          ? 'Checking license...'
+                          : license?.edition === 'trial'
+                          ? `Upgrade Full Game (₹${GAME_PRICE_INR})`
+                          : `1-Hr Trial (₹${GAME_TRIAL_PRICE_INR})`}
+                      </button>
+                      {!license && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenPurchase('full')}
+                          className="px-5 py-3 bg-[#121821]/85 hover:bg-[#18212D] border border-white/20 text-[#F1F5F9] text-sm font-medium rounded-md transition-colors whitespace-nowrap"
+                        >
+                          Full Game (₹{GAME_PRICE_INR})
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGame(true)}
+                    className="px-5 py-3 bg-[#121821]/85 hover:bg-[#18212D] border border-white/20 text-[#F1F5F9] text-sm font-medium rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
+                  >
+                    <Gamepad2 className="w-4 h-4 text-[#E5A93B]" />
+                    Joystick
+                  </button>
+                </div>
+
+                {/* Quick input indicator strip */}
+                <div className="pt-4 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-[#CBD5E1]/90">
+                  <span className="flex items-center gap-1.5">
+                    <Keyboard className="w-3.5 h-3.5 text-[#9AA7B8]" />
+                    WASD / Arrows + Space Drift
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <Gamepad2 className="w-3.5 h-3.5 text-[#9AA7B8]" />
+                    {hud.gamepadConnected ? 'Controller detected' : 'USB & Touch joystick ready'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Compact account stats strip below hero */}
+          <div className="border-y border-white/8 bg-[#121821]/70">
+            <div className="max-w-6xl mx-auto px-6 py-5 grid grid-cols-2 md:grid-cols-4 gap-6">
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Game License</div>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPurchase(license?.edition === 'trial' ? 'full' : 'trial')}
+                  className={`text-base font-semibold mt-0.5 text-left hover:underline tabular-nums ${
+                    hasValidPlayAccess ? 'text-[#34D399]' : 'text-[#E5A93B]'
+                  }`}
+                >
+                  {license?.edition === 'full'
+                    ? 'Full Game Active'
+                    : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
+                    ? `Trial · ${Math.floor(trialRemainingSec / 60)}:${String(trialRemainingSec % 60).padStart(2, '0')} left`
+                    : license?.edition === 'trial'
+                    ? 'Trial Expired'
+                    : `₹${GAME_TRIAL_PRICE_INR} Trial / ₹${GAME_PRICE_INR}`}
+                </button>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Banked Cash</div>
+                <div className="font-mono-num text-base font-semibold text-[#34D399] mt-0.5">
+                  ${(profile?.cash ?? localCash).toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Leaderboard Score</div>
+                <div className="font-mono-num text-base font-semibold text-[#F1F5F9] mt-0.5">
+                  {(profile?.score ?? 0).toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Heists Banked</div>
+                <div className="font-mono-num text-base font-semibold text-[#E5A93B] mt-0.5">
+                  {profile?.heistsCompleted ?? 0}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <WebsiteSections
+            profile={profile}
+            isSignedIn={Boolean(user)}
+            isStoreOwner={Boolean(user && user.email === SELLER_PAYOUT_EMAIL && user.emailVerified)}
+            license={license}
+            trialRemainingSec={trialRemainingSec}
+            upiConfig={upiConfig}
+            myOrders={myOrders}
+            ownerOrders={ownerOrders}
+            ownerOrdersLoading={ownerOrdersLoading}
+            ownerActionBusyId={ownerActionBusyId}
+            upiSaveBusy={upiSaveBusy}
+            upiSaveMessage={upiSaveMessage}
+            upiSaveError={upiSaveError}
+            localCash={localCash}
+            selectedVehicle={activeVehicle}
+            selectedPaint={activePaint}
+            unlockedVehicles={activeUnlocked}
+            leaderboard={leaderboard}
+            leaderboardLoading={leaderboardLoading}
+            sessions={sessions}
+            onlineCount={hud.onlineCount}
+            onRefreshLeaderboard={loadLeaderboard}
+            onRefreshOrders={loadOwnerOrders}
+            onRefreshMyStatus={() => void handleRefreshAccessStatus()}
+            onSaveUpiConfig={(input) => void handleSaveUpiConfig(input)}
+            onApproveOrder={(order) => void handleApproveOrder(order)}
+            onRejectOrder={(order) => void handleRejectOrder(order)}
+            onSelectOrBuyVehicle={handleSelectOrBuyVehicle}
+            onSelectPaint={handleSelectPaint}
+            onSignIn={handleSignIn}
+            onOpenPurchase={handleOpenPurchase}
+            onLaunchGame={handleLaunchGame}
+            getDiagnostics={() =>
+              engineRef.current?.getDiagnostics() ?? {
+                connected: false,
+                name: '',
+                axes: [0, 0, 0, 0],
+                pressedButtons: [],
+              }
+            }
+            onDeadzoneChange={(dz) => engineRef.current?.input.setDeadzone(dz)}
+            taskStats={mergedTaskStats}
+            claimedTaskIds={claimedTaskIds}
+            onClaimTask={handleClaimTask}
+          />
+        </div>
+      )}
+
+      <PurchaseModal
+        open={purchaseOpen}
+        initialPlan={purchasePlan}
+        isSignedIn={Boolean(user)}
+        userEmail={user?.email ?? null}
+        authBusy={authBusy}
+        authError={authError}
+        license={license}
+        trialRemainingSec={trialRemainingSec}
+        upiConfig={upiConfig}
+        myOrders={myOrders}
+        purchaseBusy={purchaseBusy}
+        purchaseError={purchaseError}
+        onClose={() => setPurchaseOpen(false)}
+        onSignIn={handleSignIn}
+        onSubmitUpiPayment={handleSubmitUpiPayment}
+        onRefreshStatus={() => void handleRefreshAccessStatus()}
+        onPlayNow={() => handleLaunchGame()}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MainApp />
+    </ErrorBoundary>
+  );
+}

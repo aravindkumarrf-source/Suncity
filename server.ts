@@ -1,0 +1,258 @@
+import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import express from 'express';
+import { WebSocketServer, WebSocket } from 'ws';
+import { createServer as createViteServer } from 'vite';
+import type { ClientToServerMessage, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
+import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
+
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
+
+const VALID_VEHICLES: Set<string> = new Set(['coupe', 'muscle', 'interceptor', 'supercar', 'roadster']);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+function sanitizeString(value: unknown, maxLen: number, fallback: string): string {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim().slice(0, maxLen);
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function sanitizeVehicle(value: unknown): VehicleId {
+  if (typeof value === 'string' && VALID_VEHICLES.has(value)) {
+    return value as VehicleId;
+  }
+  return 'coupe';
+}
+
+function sanitizePaint(value: unknown): string {
+  if (typeof value === 'string' && HEX_COLOR_RE.test(value)) {
+    return value;
+  }
+  return '#C83E2B';
+}
+
+async function startServer() {
+  const app = express();
+  const server = http.createServer(app);
+
+  // Authoritative online lobby state
+  const players = new Map<string, RemotePlayerState>();
+  const socketToId = new Map<WebSocket, string>();
+  let nextClientSeq = 1;
+
+  // Lightweight health & lobby summary API
+  app.get('/api/lobby', (_req, res) => {
+    res.json({
+      onlineCount: players.size,
+      players: Array.from(players.values()).map((p) => ({
+        id: p.id,
+        name: p.name,
+        wanted: p.wanted,
+        vehicleType: p.vehicleType,
+      })),
+    });
+  });
+
+  // WebSocket server mounted on the same HTTP server / port
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  function broadcast(payload: ServerToClientMessage, exclude?: WebSocket) {
+    const raw = JSON.stringify(payload);
+    for (const client of wss.clients) {
+      if (client !== exclude && client.readyState === WebSocket.OPEN) {
+        client.send(raw);
+      }
+    }
+  }
+
+  wss.on('connection', (ws) => {
+    const id = `drv-${Date.now().toString(36)}-${nextClientSeq++}`;
+    socketToId.set(ws, id);
+
+    // Send initial authoritative state snapshot
+    const welcomeMsg: ServerToClientMessage = {
+      type: 'welcome',
+      selfId: id,
+      players: Array.from(players.values()),
+    };
+    ws.send(JSON.stringify(welcomeMsg));
+
+    ws.on('message', (data) => {
+      if (typeof data !== 'string' && !Buffer.isBuffer(data)) return;
+      let parsed: ClientToServerMessage;
+      try {
+        parsed = JSON.parse(data.toString()) as ClientToServerMessage;
+      } catch {
+        return;
+      }
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return;
+
+      if (parsed.type === 'ping') {
+        ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+        return;
+      }
+
+      if (parsed.type === 'player:join') {
+        const playerState: RemotePlayerState = {
+          id,
+          name: sanitizeString(parsed.name, 28, 'Driver'),
+          x: clampNumber(parsed.x, 0, WORLD_WIDTH, 1020),
+          y: clampNumber(parsed.y, 0, WORLD_HEIGHT, 1280),
+          angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, 0),
+          speed: 0,
+          inVehicle: Boolean(parsed.inVehicle),
+          vehicleType: sanitizeVehicle(parsed.vehicleType),
+          paint: sanitizePaint(parsed.paint),
+          wanted: clampNumber(parsed.wanted, 0, 5, 0),
+          health: clampNumber(parsed.health, 0, 200, 100),
+          carryingLoot: Boolean(parsed.carryingLoot),
+          isBoosting: Boolean(parsed.isBoosting),
+          updatedAt: Date.now(),
+        };
+        const alreadyJoined = players.has(id);
+        players.set(id, playerState);
+
+        if (!alreadyJoined) {
+          broadcast({ type: 'player:joined', player: playerState }, ws);
+          broadcast(
+            {
+              type: 'event:feed',
+              author: playerState.name,
+              text: `${playerState.name} entered Sunline City`,
+              timestamp: Date.now(),
+            },
+            ws
+          );
+        } else {
+          broadcast({ type: 'player:updated', player: playerState }, ws);
+        }
+        return;
+      }
+
+      if (parsed.type === 'player:update') {
+        const current = players.get(id);
+        if (!current) return;
+        const next: RemotePlayerState = {
+          id,
+          name: sanitizeString(parsed.name, 28, current.name),
+          x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
+          y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
+          angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
+          speed: clampNumber(parsed.speed, -400, 900, 0),
+          inVehicle: typeof parsed.inVehicle === 'boolean' ? parsed.inVehicle : current.inVehicle,
+          vehicleType: parsed.vehicleType ? sanitizeVehicle(parsed.vehicleType) : current.vehicleType,
+          paint: parsed.paint ? sanitizePaint(parsed.paint) : current.paint,
+          wanted: clampNumber(parsed.wanted, 0, 5, current.wanted),
+          health: clampNumber(parsed.health, 0, 200, current.health),
+          carryingLoot: Boolean(parsed.carryingLoot),
+          isBoosting: Boolean(parsed.isBoosting),
+          updatedAt: Date.now(),
+        };
+        players.set(id, next);
+        broadcast({ type: 'player:updated', player: next }, ws);
+        return;
+      }
+
+      if (parsed.type === 'fx:shot') {
+        const current = players.get(id);
+        if (!current) return;
+        broadcast(
+          {
+            type: 'fx:shot',
+            id,
+            x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
+            y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
+            angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
+          },
+          ws
+        );
+        return;
+      }
+
+      if (parsed.type === 'event:announce') {
+        const current = players.get(id);
+        if (!current) return;
+        const text = sanitizeString(parsed.text, 96, '');
+        if (!text) return;
+        broadcast({
+          type: 'event:feed',
+          author: current.name,
+          text,
+          timestamp: Date.now(),
+        });
+      }
+    });
+
+    ws.on('close', () => {
+      const leavingId = socketToId.get(ws);
+      socketToId.delete(ws);
+      if (leavingId && players.has(leavingId)) {
+        const leaver = players.get(leavingId);
+        players.delete(leavingId);
+        broadcast({ type: 'player:left', id: leavingId });
+        if (leaver) {
+          broadcast({
+            type: 'event:feed',
+            author: leaver.name,
+            text: `${leaver.name} left the city`,
+            timestamp: Date.now(),
+          });
+        }
+      }
+    });
+  });
+
+  // Periodic stale client cleanup (safety net)
+  setInterval(() => {
+    const now = Date.now();
+    for (const [id, p] of players.entries()) {
+      if (now - p.updatedAt > 45000) {
+        players.delete(id);
+        broadcast({ type: 'player:left', id });
+      }
+    }
+  }, 15000);
+
+  const distPath = path.resolve(import.meta.dirname ?? process.cwd(), 'dist');
+  const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
+
+  if (!isProduction) {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else if (hasBuiltDist) {
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  } else {
+    console.warn(`Production build not found at ${distPath}; falling back to Vite middleware.`);
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Sunline City server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

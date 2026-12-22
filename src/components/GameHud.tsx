@@ -1,0 +1,478 @@
+import {
+  CarFront,
+  Check,
+  Gamepad2,
+  Home,
+  ListChecks,
+  Pause,
+  Play,
+  RotateCcw,
+  Star,
+  Sun,
+  Moon,
+  Sunset,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useState, type RefObject } from 'react';
+import type { FeedItem } from '../game/engine';
+import { GAME_TASKS, type GameHudSnapshot, type TimeOfDay } from '../game/types';
+
+interface GameHudProps {
+  hud: GameHudSnapshot;
+  minimapRef: RefObject<HTMLCanvasElement | null>;
+  feed: FeedItem[];
+  showVirtualJoystick: boolean;
+  trialRemainingSec: number | null;
+  onToggleVirtualJoystick: () => void;
+  onToggleMute: () => void;
+  onCycleTime: (next: TimeOfDay) => void;
+  onPause: () => void;
+  onResume: () => void;
+  onRespawn: () => void;
+  onExitToSite: () => void;
+  claimedTaskIds: string[];
+  onClaimTask: (taskId: string) => void;
+}
+
+const NEXT_TIME: Record<TimeOfDay, TimeOfDay> = {
+  golden: 'daylight',
+  daylight: 'dusk',
+  dusk: 'golden',
+};
+
+export function GameHud({
+  hud,
+  minimapRef,
+  feed,
+  showVirtualJoystick,
+  trialRemainingSec,
+  onToggleVirtualJoystick,
+  onToggleMute,
+  onCycleTime,
+  onPause,
+  onResume,
+  onRespawn,
+  onExitToSite,
+  claimedTaskIds,
+  onClaimTask,
+}: GameHudProps) {
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const TimeIcon = hud.timeOfDay === 'golden' ? Sunset : hud.timeOfDay === 'daylight' ? Sun : Moon;
+  const readyTaskCount = GAME_TASKS.filter(
+    (t) => hud.taskStats[t.metric] >= t.target && !claimedTaskIds.includes(t.id)
+  ).length;
+
+  return (
+    <div data-ui-control="true" className="pointer-events-none fixed inset-0 z-20 select-none">
+      {/* Top Bar HUD */}
+      <div className="flex items-start justify-between gap-4 p-4 sm:p-5">
+        {/* Top Left: Objective & Live Lobby Info */}
+        <div className="flex flex-col gap-1.5 max-w-xs">
+          <div className="bg-[#0B0F14]/82 border border-white/12 backdrop-blur-sm rounded-md px-3.5 py-2">
+            <div className="text-[11px] font-medium text-[#9AA7B8] flex items-center gap-2">
+              <span>{hud.districtName}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">{hud.objectiveDistance}m</span>
+            </div>
+            <div
+              className={`text-sm font-semibold truncate ${
+                hud.carryingLoot ? 'text-[#34D399]' : 'text-[#E5A93B]'
+              }`}
+            >
+              {hud.objectiveLabel}
+            </div>
+          </div>
+
+          <div className="text-xs text-[#D1DAE5] px-1 flex flex-wrap items-center gap-2 drop-shadow">
+            <span className="tabular-nums">{hud.onlineCount} online</span>
+            <span aria-hidden="true">·</span>
+            <span className="capitalize">{hud.activeControl}</span>
+            {trialRemainingSec !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={`font-mono-num ${
+                    trialRemainingSec <= 300 ? 'text-[#FCA5A5]' : 'text-[#E5A93B]'
+                  }`}
+                >
+                  Trial {Math.floor(trialRemainingSec / 60)}:{String(trialRemainingSec % 60).padStart(2, '0')}
+                </span>
+              </>
+            )}
+            {hud.gamepadConnected && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-[#E5A93B]">Controller ready</span>
+              </>
+            )}
+          </div>
+
+          {feed.length > 0 && (
+            <div className="hidden sm:flex flex-col gap-1 pt-1">
+              {feed.slice(-2).map((item) => (
+                <div
+                  key={item.id}
+                  className="text-xs text-[#E2E8F0]/85 bg-[#0B0F14]/60 px-2.5 py-1 rounded max-w-[260px] truncate"
+                >
+                  {item.text}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Center Alerts & Drift Combo */}
+        <div className="hidden md:flex flex-col items-center gap-1.5 pt-1 text-center">
+          {hud.alertText && (
+            <div className="bg-[#0B0F14]/85 border border-white/15 px-4 py-1.5 rounded-md text-sm font-medium text-[#F1F5F9]">
+              {hud.alertText}
+            </div>
+          )}
+          {hud.comboText && (
+            <div className="font-display text-2xl font-bold tracking-wide text-[#E5A93B] drop-shadow">
+              {hud.comboText}
+            </div>
+          )}
+        </div>
+
+        {/* Top Right: Cash, Score, Wanted & Compact Utility Buttons */}
+        <div className="flex flex-col items-end gap-2">
+          <div className="bg-[#0B0F14]/82 border border-white/12 backdrop-blur-sm rounded-md px-3.5 py-2 text-right">
+            <div className="font-mono-num text-xl font-semibold text-[#34D399] leading-none">
+              ${hud.cash.toLocaleString()}
+            </div>
+            <div className="text-[11px] text-[#9AA7B8] mt-1 tabular-nums flex items-center justify-end gap-2">
+              <span>Score {hud.score.toLocaleString()}</span>
+              <span aria-hidden="true">·</span>
+              <span>{hud.heistsCompleted} drops</span>
+            </div>
+          </div>
+
+          {/* Wanted Stars */}
+          <div className="flex items-center gap-1 px-1" aria-label={`Wanted level ${hud.wanted} of 5`}>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Star
+                key={star}
+                className={`w-4 h-4 ${
+                  star <= hud.wanted
+                    ? 'fill-[#E5A93B] text-[#E5A93B]'
+                    : 'fill-black/40 text-white/25'
+                }`}
+              />
+            ))}
+            {hud.wanted > 0 && hud.escapeTimer > 0 && (
+              <span className="ml-1.5 font-mono-num text-xs text-[#F1F5F9] bg-[#0B0F14]/75 px-1.5 py-0.5 rounded">
+                {hud.escapeTimer}s
+              </span>
+            )}
+          </div>
+
+          {/* Functional Compact Action Bar */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTasksOpen((v) => !v)}
+              title="Toggle city tasks"
+              className={`h-9 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap tabular-nums ${
+                tasksOpen
+                  ? 'bg-[#E5A93B] border-[#E5A93B] text-[#0B0F14]'
+                  : readyTaskCount > 0
+                  ? 'bg-[#34D399]/20 border-[#34D399]/60 text-[#34D399] hover:bg-[#34D399]/30'
+                  : 'bg-[#0B0F14]/80 border-white/15 text-[#E2E8F0] hover:bg-[#18212D]'
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {readyTaskCount > 0
+                  ? `Claim (${readyTaskCount})`
+                  : `Tasks ${claimedTaskIds.length}/${GAME_TASKS.length}`}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleVirtualJoystick}
+              title={showVirtualJoystick ? 'Hide on-screen joystick' : 'Show on-screen joystick'}
+              className={`h-9 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                showVirtualJoystick
+                  ? 'bg-[#E85D2A] border-[#E85D2A] text-white'
+                  : 'bg-[#0B0F14]/80 border-white/15 text-[#E2E8F0] hover:bg-[#18212D]'
+              }`}
+            >
+              <Gamepad2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Joystick</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onCycleTime(NEXT_TIME[hud.timeOfDay])}
+              title="Switch time of day"
+              className="h-9 w-9 rounded-md bg-[#0B0F14]/80 border border-white/15 text-[#E2E8F0] hover:bg-[#18212D] flex items-center justify-center transition-colors"
+            >
+              <TimeIcon className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMute}
+              title={hud.muted ? 'Unmute audio' : 'Mute audio'}
+              className="h-9 w-9 rounded-md bg-[#0B0F14]/80 border border-white/15 text-[#E2E8F0] hover:bg-[#18212D] flex items-center justify-center transition-colors"
+            >
+              {hud.muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={onPause}
+              title="Pause game"
+              className="h-9 w-9 rounded-md bg-[#0B0F14]/80 border border-white/15 text-[#E2E8F0] hover:bg-[#18212D] flex items-center justify-center transition-colors"
+            >
+              <Pause className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Collapsible City Tasks Panel */}
+          {tasksOpen && hud.phase === 'PLAYING' && (
+            <div className="pointer-events-auto w-80 max-w-[calc(100vw-2rem)] bg-[#0B0F14]/92 border border-white/12 backdrop-blur-md rounded-md overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-semibold text-[#F1F5F9]">City Tasks</div>
+                  <div className="text-[11px] text-[#9AA7B8] tabular-nums">
+                    {claimedTaskIds.length}/{GAME_TASKS.length} claimed
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTasksOpen(false)}
+                  aria-label="Close tasks panel"
+                  className="p-1 text-[#9AA7B8] hover:text-[#F1F5F9] rounded"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="max-h-72 overflow-y-auto divide-y divide-white/8">
+                {GAME_TASKS.map((task) => {
+                  const value = hud.taskStats[task.metric];
+                  const clamped = Math.min(value, task.target);
+                  const pct = Math.max(0, Math.min(100, (clamped / task.target) * 100));
+                  const claimed = claimedTaskIds.includes(task.id);
+                  const ready = !claimed && value >= task.target;
+                  return (
+                    <div key={task.id} className="px-3.5 py-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-semibold text-[#F1F5F9] truncate">{task.title}</span>
+                        <span
+                          className={`font-mono-num shrink-0 ${
+                            claimed
+                              ? 'text-[#34D399]'
+                              : ready
+                              ? 'text-[#E5A93B]'
+                              : 'text-[#9AA7B8]'
+                          }`}
+                        >
+                          {claimed ? 'Done' : `${clamped.toLocaleString()}/${task.target.toLocaleString()}`}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#9AA7B8] leading-snug">{task.description}</p>
+                      <div className="h-1 bg-white/10 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-150 ${
+                            claimed || ready ? 'bg-[#34D399]' : 'bg-[#E5A93B]'
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-0.5 text-[11px]">
+                        <span className="font-mono-num text-[#CBD5E1]">
+                          +${task.rewardCash.toLocaleString()} · +{task.rewardScore} pts
+                        </span>
+                        {claimed ? (
+                          <span className="text-[#34D399] flex items-center gap-1 font-medium">
+                            <Check className="w-3 h-3" />
+                            Claimed
+                          </span>
+                        ) : ready ? (
+                          <button
+                            type="button"
+                            onClick={() => onClaimTask(task.id)}
+                            className="px-2.5 py-1 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] font-semibold rounded text-[11px] transition-colors"
+                          >
+                            Claim
+                          </button>
+                        ) : (
+                          <span className="text-[#64748B]">In progress</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Left: Radar Minimap & Vitals (hidden behind virtual joystick on touch) */}
+      <div
+        className={`fixed left-4 bottom-4 sm:left-5 sm:bottom-5 flex flex-col gap-2 transition-opacity ${
+          showVirtualJoystick ? 'hidden md:flex md:bottom-44' : 'flex'
+        }`}
+      >
+        <div className="bg-[#0B0F14]/85 border border-white/15 rounded-md p-1.5 backdrop-blur-sm">
+          <canvas ref={minimapRef} width={168} height={126} className="block rounded-sm" />
+          <div className="mt-1.5 space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono-num text-[#9AA7B8] w-7">HP</span>
+              <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#34D399] transition-all duration-100"
+                  style={{ width: `${Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100))}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-mono-num text-[#E2E8F0] w-6 text-right">{hud.health}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-mono-num text-[#9AA7B8] w-7">NOS</span>
+              <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#E5A93B] transition-all duration-100"
+                  style={{ width: `${Math.max(0, Math.min(100, hud.nitro))}%` }}
+                />
+              </div>
+              <span className="text-[10px] font-mono-num text-[#E2E8F0] w-6 text-right">{hud.nitro}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Right: Speedometer & Vehicle Prompt */}
+      <div
+        className={`fixed right-4 bottom-4 sm:right-5 sm:bottom-5 flex flex-col items-end gap-2 ${
+          showVirtualJoystick ? 'hidden md:flex md:bottom-44' : 'flex'
+        }`}
+      >
+        {!hud.inVehicle && hud.canEnterVehicle && (
+          <div className="bg-[#0B0F14]/88 border border-[#E5A93B]/60 px-3 py-1.5 rounded-md text-xs font-medium text-[#F1F5F9] flex items-center gap-2">
+            <CarFront className="w-3.5 h-3.5 text-[#E5A93B]" />
+            <span>Press E or B to drive {hud.nearbyVehicleName}</span>
+          </div>
+        )}
+        <div className="bg-[#0B0F14]/82 border border-white/12 backdrop-blur-sm rounded-md px-3.5 py-2 text-right min-w-[126px]">
+          <div className="font-mono-num text-2xl font-semibold text-[#F1F5F9] leading-none">
+            {hud.inVehicle ? hud.speedMph : 'FOOT'}
+            {hud.inVehicle && <span className="text-xs text-[#9AA7B8] ml-1">MPH</span>}
+          </div>
+          <div className="text-[11px] text-[#9AA7B8] mt-1 truncate max-w-[160px]">{hud.vehicleName}</div>
+        </div>
+      </div>
+
+      {/* Pause Overlay */}
+      {hud.phase === 'PAUSED' && (
+        <div className="pointer-events-auto fixed inset-0 z-40 bg-[#0B0F14]/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#121821] border border-white/12 rounded-lg p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-4xl font-bold tracking-tight text-[#F1F5F9]">Paused</h2>
+              <p className="text-sm text-[#9AA7B8] mt-1">
+                {hud.districtName} · ${hud.cash.toLocaleString()} banked
+              </p>
+            </div>
+
+            <div className="text-xs text-[#9AA7B8] border-t border-white/10 pt-3 space-y-1.5">
+              <div className="flex justify-between">
+                <span>Move / Steer</span>
+                <span className="font-mono-num text-[#F1F5F9]">WASD / Left Stick</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Drift / Handbrake</span>
+                <span className="font-mono-num text-[#F1F5F9]">Space / A Button</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Nitro Boost / Sprint</span>
+                <span className="font-mono-num text-[#F1F5F9]">Shift / Y Button</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Enter / Exit Car</span>
+                <span className="font-mono-num text-[#F1F5F9]">E or F / B Button</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Aim &amp; Fire</span>
+                <span className="font-mono-num text-[#F1F5F9]">Mouse / Right Stick + X</span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={onResume}
+                className="w-full py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                <Play className="w-4 h-4" />
+                Resume Game
+              </button>
+              <button
+                type="button"
+                onClick={onRespawn}
+                className="w-full py-2.5 bg-[#18212D] hover:bg-[#222E3D] text-[#F1F5F9] text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Restart Run
+              </button>
+              <button
+                type="button"
+                onClick={onExitToSite}
+                className="w-full py-2.5 bg-transparent border border-white/15 hover:bg-white/5 text-[#E2E8F0] text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                <Home className="w-4 h-4" />
+                Return to Website
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Busted / Run Summary Overlay */}
+      {hud.phase === 'BUSTED' && (
+        <div className="pointer-events-auto fixed inset-0 z-40 bg-[#0B0F14]/82 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm bg-[#121821] border border-white/12 rounded-lg p-6 space-y-5">
+            <div>
+              <h2 className="font-display text-5xl font-bold tracking-tight text-[#E85D2A]">Busted</h2>
+              <p className="text-sm text-[#9AA7B8] mt-1">{hud.bustedReason || 'Your run ended on the coast.'}</p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 border-y border-white/10 py-4 text-sm">
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Run Cash</div>
+                <div className="font-mono-num text-lg font-semibold text-[#34D399]">
+                  ${hud.sessionCash.toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Total Score</div>
+                <div className="font-mono-num text-lg font-semibold text-[#F1F5F9]">
+                  {hud.score.toLocaleString()}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                onClick={onRespawn}
+                className="w-full py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4" />
+                Play Again
+              </button>
+              <button
+                type="button"
+                onClick={onExitToSite}
+                className="w-full py-2.5 bg-[#18212D] hover:bg-[#222E3D] text-[#E2E8F0] text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors"
+              >
+                <Home className="w-4 h-4" />
+                Open Garage &amp; Leaderboard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

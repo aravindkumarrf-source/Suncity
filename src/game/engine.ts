@@ -1,0 +1,2134 @@
+import {
+  BUILDINGS,
+  DROPOFF_POINTS,
+  HEIST_POINTS,
+  PIER_RECT,
+  ROAD_WIDTH,
+  ROAD_X,
+  ROAD_Y,
+  TREES,
+  WATER_ZONES,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  resolveCircleBuildingCollisions,
+} from './cityData';
+import { GameAudio } from './audio';
+import { InputManager, type GamepadDiagnostics } from './inputManager';
+import {
+  VEHICLE_SPECS,
+  getDistrictName,
+  type ClientToServerMessage,
+  type ControlUsed,
+  type GameHudSnapshot,
+  type RemotePlayerState,
+  type ServerToClientMessage,
+  type TimeOfDay,
+  type VehicleId,
+} from './types';
+
+interface VehicleEntity {
+  id: string;
+  x: number;
+  y: number;
+  angle: number;
+  vx: number;
+  vy: number;
+  type: VehicleId;
+  paint: string;
+  health: number;
+  maxHealth: number;
+  isPolice: boolean;
+  isTraffic: boolean;
+  driverId: string | null; // 'player' | null | 'ai'
+  aiAxis: 'x' | 'y';
+  aiDir: 1 | -1;
+  aiLaneOffset: number;
+  sirenPhase: number;
+  hitFlash: number;
+}
+
+interface PedEntity {
+  x: number;
+  y: number;
+  angle: number;
+  speed: number;
+  shirt: string;
+  axis: 'x' | 'y';
+  dir: 1 | -1;
+  panicTimer: number;
+}
+
+interface Bullet {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  fromPlayer: boolean;
+  color: string;
+}
+
+interface Particle {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'smoke' | 'spark' | 'text' | 'ring';
+  text?: string;
+}
+
+interface SkidMark {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  alpha: number;
+}
+
+export interface FeedItem {
+  id: string;
+  text: string;
+  timestamp: number;
+}
+
+export interface EngineCallbacks {
+  onHudUpdate: (hud: GameHudSnapshot) => void;
+  onFeedEvent: (item: FeedItem) => void;
+  onProgressSave: (delta: {
+    cash: number;
+    score: number;
+    respect: number;
+    heistsCompleted: number;
+    escapesCompleted: number;
+  }) => void;
+  onRunEnded: (summary: {
+    cashEarned: number;
+    scoreEarned: number;
+    heistsDone: number;
+    maxWanted: number;
+    durationSec: number;
+    vehicle: VehicleId;
+    controlUsed: ControlUsed;
+  }) => void;
+}
+
+const TIME_PALETTES: Record<
+  TimeOfDay,
+  {
+    ground: string;
+    sand: string;
+    ocean: string;
+    oceanDeep: string;
+    road: string;
+    sidewalk: string;
+    park: string;
+    shadow: string;
+    ambientOverlay: string;
+    lightsOn: boolean;
+    sunDx: number;
+    sunDy: number;
+  }
+> = {
+  golden: {
+    ground: '#2D343B',
+    sand: '#D4B684',
+    ocean: '#1E6E7D',
+    oceanDeep: '#124957',
+    road: '#2B3139',
+    sidewalk: '#6E6B66',
+    park: '#3D6A4A',
+    shadow: 'rgba(11, 15, 22, 0.36)',
+    ambientOverlay: 'rgba(232, 132, 58, 0.08)',
+    lightsOn: true,
+    sunDx: 1,
+    sunDy: 0.72,
+  },
+  daylight: {
+    ground: '#3A4248',
+    sand: '#DEC69A',
+    ocean: '#238296',
+    oceanDeep: '#175B6C',
+    road: '#343B44',
+    sidewalk: '#86898D',
+    park: '#467B52',
+    shadow: 'rgba(12, 18, 28, 0.28)',
+    ambientOverlay: 'rgba(255, 250, 235, 0.02)',
+    lightsOn: false,
+    sunDx: 0.7,
+    sunDy: 0.85,
+  },
+  dusk: {
+    ground: '#1F2630',
+    sand: '#8B7B68',
+    ocean: '#144154',
+    oceanDeep: '#0B2836',
+    road: '#212730',
+    sidewalk: '#474F59',
+    park: '#264639',
+    shadow: 'rgba(4, 7, 12, 0.52)',
+    ambientOverlay: 'rgba(19, 32, 66, 0.24)',
+    lightsOn: true,
+    sunDx: 1.15,
+    sunDy: 0.48,
+  },
+};
+
+const TRAFFIC_PAINTS = ['#D8DEE6', '#8E9BAA', '#3D6E8F', '#B65B43', '#496E5B', '#C9A24B', '#525E6E'];
+const SHIRT_COLORS = ['#E85D2A', '#E5A93B', '#38BDF8', '#F1F5F9', '#D946EF', '#10B981', '#F43F5E'];
+
+function normalizeAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export class SunlineEngine {
+  private canvas: HTMLCanvasElement;
+  private ctx: CanvasRenderingContext2D;
+  private minimapCanvas: HTMLCanvasElement | null = null;
+  private minimapCtx: CanvasRenderingContext2D | null = null;
+  private callbacks: EngineCallbacks;
+  public input: InputManager;
+  public audio: GameAudio;
+
+  private rafId: number | null = null;
+  private lastTime = 0;
+  private timeSec = 0;
+  private hudThrottle = 0;
+
+  // Game State
+  private phase: 'TITLE' | 'PLAYING' | 'PAUSED' | 'BUSTED' = 'TITLE';
+  private timeOfDay: TimeOfDay = 'golden';
+
+  // Player Profile Mirror
+  private playerName = 'Driver';
+  private cash = 2500;
+  private score = 0;
+  private respect = 0;
+  private heistsCompleted = 0;
+  private escapesCompleted = 0;
+  private preferredVehicle: VehicleId = 'coupe';
+  private preferredPaint = '#C83E2B';
+
+  // Session run stats
+  private sessionCash = 0;
+  private sessionScore = 0;
+  private sessionHeists = 0;
+  private sessionMaxWanted = 0;
+  private sessionStartSec = 0;
+  private bustedReason = '';
+
+  // Lifetime task stats (seeded from profile / local state)
+  private totalDriftPoints = 0;
+  private totalTakedowns = 0;
+  private peakSpeedMph = 0;
+
+  // Player avatar
+  private playerX = 1020;
+  private playerY = 1280;
+  private playerAngle = 0;
+  private playerAimAngle = 0;
+  private playerHealth = 100;
+  private playerMaxHealth = 100;
+  private playerArmor = 50;
+  private nitro = 100;
+  private currentVehicle: VehicleEntity | null = null;
+  private fireCooldown = 0;
+  private damageFlash = 0;
+  private wanted = 0;
+  private escapeTimer = 0;
+  private driftScoreAccum = 0;
+  private comboText = '';
+  private comboTimer = 0;
+  private alertText = '';
+  private alertTimer = 0;
+  private lastActiveControl: ControlUsed = 'keyboard';
+  private playerIsBoosting = false;
+
+  // Heist Objective
+  private carryingLoot = false;
+  private lootValue = 0;
+  private activeHeistIdx = 0;
+  private activeDropoffIdx = 0;
+
+  // Camera
+  private camX = 1020;
+  private camY = 1280;
+  private shake = 0;
+
+  // World entities
+  private vehicles: VehicleEntity[] = [];
+  private peds: PedEntity[] = [];
+  private bullets: Bullet[] = [];
+  private particles: Particle[] = [];
+  private skids: SkidMark[] = [];
+
+  // Real-time WebSocket Multiplayer
+  private ws: WebSocket | null = null;
+  private wsConnected = false;
+  private wsReconnectTimer: number | null = null;
+  private wsSendTimer = 0;
+  private remotePlayers = new Map<string, RemotePlayerState & { rx: number; ry: number; ra: number }>();
+
+  constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
+    this.canvas = canvas;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    this.ctx = ctx;
+    this.callbacks = callbacks;
+    this.input = new InputManager();
+    this.audio = new GameAudio();
+
+    this.initWorld();
+    this.resize();
+    window.addEventListener('resize', this.resize);
+    this.input.attach();
+    this.connectWebSocket();
+  }
+
+  public setMinimapCanvas(el: HTMLCanvasElement | null) {
+    this.minimapCanvas = el;
+    this.minimapCtx = el ? el.getContext('2d') : null;
+  }
+
+  public setPlayerIdentity(opts: {
+    name: string;
+    cash: number;
+    score: number;
+    respect: number;
+    heistsCompleted: number;
+    escapesCompleted: number;
+    selectedVehicle: VehicleId;
+    selectedPaint: string;
+  }) {
+    this.playerName = opts.name;
+    this.cash = opts.cash;
+    this.score = opts.score;
+    this.respect = opts.respect;
+    this.heistsCompleted = opts.heistsCompleted;
+    this.escapesCompleted = opts.escapesCompleted;
+    this.preferredVehicle = opts.selectedVehicle;
+    this.preferredPaint = opts.selectedPaint;
+
+    // Update starter vehicle look if player hasn't stolen a different car yet
+    const starter = this.vehicles.find((v) => v.id === 'player-garage-car');
+    if (starter) {
+      const spec = VEHICLE_SPECS[this.preferredVehicle];
+      starter.type = this.preferredVehicle;
+      starter.paint = this.preferredPaint;
+      starter.maxHealth = spec.maxHealth;
+      starter.health = Math.min(starter.health, spec.maxHealth);
+      if (this.phase === 'TITLE') {
+        starter.health = spec.maxHealth;
+      }
+    }
+
+    if (this.wsConnected && this.ws?.readyState === WebSocket.OPEN) {
+      this.sendWs({
+        type: 'player:join',
+        name: this.playerName,
+        x: this.playerX,
+        y: this.playerY,
+        angle: this.playerAngle,
+        inVehicle: Boolean(this.currentVehicle),
+        vehicleType: this.currentVehicle?.type ?? this.preferredVehicle,
+        paint: this.currentVehicle?.paint ?? this.preferredPaint,
+        wanted: this.wanted,
+        health: this.playerHealth,
+        carryingLoot: this.carryingLoot,
+        isBoosting: false,
+      });
+    }
+  }
+
+  public setTimeOfDay(t: TimeOfDay) {
+    this.timeOfDay = t;
+  }
+
+  public seedTaskStats(stats: { driftPoints: number; takedowns: number; topSpeedMph: number }) {
+    this.totalDriftPoints = Math.max(this.totalDriftPoints, stats.driftPoints);
+    this.totalTakedowns = Math.max(this.totalTakedowns, stats.takedowns);
+    this.peakSpeedMph = Math.max(this.peakSpeedMph, stats.topSpeedMph);
+  }
+
+  public awardTaskReward(reward: { title: string; cash: number; score: number; respect: number }) {
+    this.cash += reward.cash;
+    this.score += reward.score;
+    this.respect += reward.respect;
+    this.sessionCash += reward.cash;
+    this.sessionScore += reward.score;
+    this.audio.playCash();
+    this.spawnPopup(this.playerX, this.playerY - 40, `TASK +$${reward.cash.toLocaleString()}`, '#34D399');
+    this.emitAlert(`Task Reward Claimed: ${reward.title} (+$${reward.cash.toLocaleString()})`);
+    this.callbacks.onProgressSave({
+      cash: this.cash,
+      score: this.score,
+      respect: this.respect,
+      heistsCompleted: this.heistsCompleted,
+      escapesCompleted: this.escapesCompleted,
+    });
+    this.pushHud();
+  }
+
+  public toggleMute(): boolean {
+    const next = !this.audio.isMuted();
+    this.audio.setMuted(next);
+    return next;
+  }
+
+  public getDiagnostics(): GamepadDiagnostics {
+    return this.input.getDiagnostics();
+  }
+
+  public startGame() {
+    this.audio.unlock();
+    this.phase = 'PLAYING';
+    if (this.playerHealth <= 0) {
+      this.resetRun();
+    }
+    this.sessionStartSec = this.timeSec;
+    this.emitAlert('Follow the golden marker to grab the vault drop.');
+    this.pushHud();
+  }
+
+  public pauseGame() {
+    if (this.phase === 'PLAYING') {
+      this.phase = 'PAUSED';
+      this.pushHud();
+    }
+  }
+
+  public resumeGame() {
+    if (this.phase === 'PAUSED') {
+      this.phase = 'PLAYING';
+      this.pushHud();
+    }
+  }
+
+  public resetRun() {
+    this.initWorld();
+    this.phase = 'PLAYING';
+    this.playerHealth = this.playerMaxHealth;
+    this.playerArmor = 50;
+    this.nitro = 100;
+    this.wanted = 0;
+    this.escapeTimer = 0;
+    this.carryingLoot = false;
+    this.lootValue = 0;
+    this.sessionCash = 0;
+    this.sessionScore = 0;
+    this.sessionHeists = 0;
+    this.sessionMaxWanted = 0;
+    this.sessionStartSec = this.timeSec;
+    this.bustedReason = '';
+    this.comboText = '';
+    this.driftScoreAccum = 0;
+    this.emitAlert('Back on the strip — fresh ride ready.');
+    this.pushHud();
+  }
+
+  public start() {
+    if (this.rafId !== null) return;
+    this.lastTime = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      this.update(dt);
+      this.render();
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  public destroy() {
+    if (this.rafId !== null) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    window.removeEventListener('resize', this.resize);
+    this.input.detach();
+    if (this.wsReconnectTimer !== null) {
+      window.clearTimeout(this.wsReconnectTimer);
+    }
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
+    }
+    this.audio.updateLoop(0, false, false, 0, false, 0);
+  }
+
+  private resize = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    this.canvas.width = Math.floor(width * dpr);
+    this.canvas.height = Math.floor(height * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  };
+
+  private initWorld() {
+    this.vehicles = [];
+    this.peds = [];
+    this.bullets = [];
+    this.particles = [];
+    this.skids = [];
+
+    // Spawn player's garage car right on central boulevard
+    const spec = VEHICLE_SPECS[this.preferredVehicle];
+    const playerCar: VehicleEntity = {
+      id: 'player-garage-car',
+      x: 1020,
+      y: 1296,
+      angle: 0,
+      vx: 0,
+      vy: 0,
+      type: this.preferredVehicle,
+      paint: this.preferredPaint,
+      health: spec.maxHealth,
+      maxHealth: spec.maxHealth,
+      isPolice: this.preferredVehicle === 'interceptor',
+      isTraffic: false,
+      driverId: 'player',
+      aiAxis: 'x',
+      aiDir: 1,
+      aiLaneOffset: 24,
+      sirenPhase: 0,
+      hitFlash: 0,
+    };
+    this.vehicles.push(playerCar);
+    this.currentVehicle = playerCar;
+    this.playerX = playerCar.x;
+    this.playerY = playerCar.y;
+    this.playerAngle = playerCar.angle;
+    this.camX = playerCar.x;
+    this.camY = playerCar.y;
+
+    // A few parked showcase rides near intersections for instant carjacking
+    const parked: { x: number; y: number; type: VehicleId; paint: string; angle: number }[] = [
+      { x: 465, y: 1280, type: 'roadster', paint: '#1E6B52', angle: Math.PI / 2 },
+      { x: 1580, y: 1185, type: 'supercar', paint: '#E85D2A', angle: 0 },
+      { x: 2140, y: 1190, type: 'muscle', paint: '#D97706', angle: Math.PI / 2 },
+      { x: 1020, y: 690, type: 'coupe', paint: '#1D6B82', angle: -Math.PI / 2 },
+    ];
+    parked.forEach((p, idx) => {
+      const s = VEHICLE_SPECS[p.type];
+      this.vehicles.push({
+        id: `parked-${idx}`,
+        x: p.x,
+        y: p.y,
+        angle: p.angle,
+        vx: 0,
+        vy: 0,
+        type: p.type,
+        paint: p.paint,
+        health: s.maxHealth,
+        maxHealth: s.maxHealth,
+        isPolice: false,
+        isTraffic: false,
+        driverId: null,
+        aiAxis: 'x',
+        aiDir: 1,
+        aiLaneOffset: 24,
+        sirenPhase: 0,
+        hitFlash: 0,
+      });
+    });
+
+    // AI Civilian traffic across roads
+    const poolTypes: VehicleId[] = ['coupe', 'muscle', 'roadster', 'coupe', 'muscle'];
+    ROAD_Y.forEach((ry, i) => {
+      for (let j = 0; j < 2; j++) {
+        const dir: 1 | -1 = (i + j) % 2 === 0 ? 1 : -1;
+        const type = poolTypes[(i + j) % poolTypes.length];
+        const s = VEHICLE_SPECS[type];
+        this.vehicles.push({
+          id: `traf-h-${i}-${j}`,
+          x: 560 + j * 1120 + (i % 2) * 280,
+          y: ry + dir * 28,
+          angle: dir === 1 ? 0 : Math.PI,
+          vx: 0,
+          vy: 0,
+          type,
+          paint: TRAFFIC_PAINTS[(i * 3 + j) % TRAFFIC_PAINTS.length],
+          health: s.maxHealth,
+          maxHealth: s.maxHealth,
+          isPolice: false,
+          isTraffic: true,
+          driverId: 'ai',
+          aiAxis: 'x',
+          aiDir: dir,
+          aiLaneOffset: dir * 28,
+          sirenPhase: 0,
+          hitFlash: 0,
+        });
+      }
+    });
+
+    ROAD_X.forEach((rx, i) => {
+      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const type = poolTypes[i % poolTypes.length];
+      const s = VEHICLE_SPECS[type];
+      this.vehicles.push({
+        id: `traf-v-${i}`,
+        x: rx + dir * -28,
+        y: 480 + (i % 3) * 520,
+        angle: dir === 1 ? Math.PI / 2 : -Math.PI / 2,
+        vx: 0,
+        vy: 0,
+        type,
+        paint: TRAFFIC_PAINTS[(i * 2 + 1) % TRAFFIC_PAINTS.length],
+        health: s.maxHealth,
+        maxHealth: s.maxHealth,
+        isPolice: false,
+        isTraffic: true,
+        driverId: 'ai',
+        aiAxis: 'y',
+        aiDir: dir,
+        aiLaneOffset: dir * -28,
+        sirenPhase: 0,
+        hitFlash: 0,
+      });
+    });
+
+    // Spawn 2 initial patrol cruisers (inactive until wanted > 0)
+    this.spawnPoliceCar(2140, 760);
+    this.spawnPoliceCar(420, 1800);
+
+    // Sidewalk pedestrians
+    for (let i = 0; i < 28; i++) {
+      const alongX = i % 2 === 0;
+      const roadIdx = i % 5;
+      const x = alongX ? 460 + ((i * 273) % 2180) : ROAD_X[roadIdx] + (i % 4 < 2 ? 78 : -78);
+      const y = alongX ? ROAD_Y[roadIdx] + (i % 4 < 2 ? 78 : -78) : 340 + ((i * 317) % 1750);
+      this.peds.push({
+        x,
+        y,
+        angle: alongX ? 0 : Math.PI / 2,
+        speed: 38 + (i % 5) * 9,
+        shirt: SHIRT_COLORS[i % SHIRT_COLORS.length],
+        axis: alongX ? 'x' : 'y',
+        dir: i % 3 === 0 ? -1 : 1,
+        panicTimer: 0,
+      });
+    }
+
+    this.activeHeistIdx = 0;
+    this.activeDropoffIdx = 0;
+  }
+
+  private spawnPoliceCar(x: number, y: number) {
+    const s = VEHICLE_SPECS.interceptor;
+    this.vehicles.push({
+      id: `cop-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      x,
+      y,
+      angle: 0,
+      vx: 0,
+      vy: 0,
+      type: 'interceptor',
+      paint: '#1F2937',
+      health: s.maxHealth,
+      maxHealth: s.maxHealth,
+      isPolice: true,
+      isTraffic: false,
+      driverId: 'ai',
+      aiAxis: 'x',
+      aiDir: 1,
+      aiLaneOffset: 0,
+      sirenPhase: Math.random() * 10,
+      hitFlash: 0,
+    });
+  }
+
+  private connectWebSocket() {
+    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = `${proto}//${window.location.host}/ws`;
+    try {
+      const ws = new WebSocket(url);
+      this.ws = ws;
+
+      ws.onopen = () => {
+        this.wsConnected = true;
+        this.sendWs({
+          type: 'player:join',
+          name: this.playerName,
+          x: this.playerX,
+          y: this.playerY,
+          angle: this.playerAngle,
+          inVehicle: Boolean(this.currentVehicle),
+          vehicleType: this.currentVehicle?.type ?? this.preferredVehicle,
+          paint: this.currentVehicle?.paint ?? this.preferredPaint,
+          wanted: this.wanted,
+          health: this.playerHealth,
+          carryingLoot: this.carryingLoot,
+          isBoosting: false,
+        });
+      };
+
+      ws.onmessage = (evt) => {
+        let msg: ServerToClientMessage;
+        try {
+          msg = JSON.parse(evt.data) as ServerToClientMessage;
+        } catch {
+          return;
+        }
+        if (msg.type === 'welcome' && msg.players) {
+          this.remotePlayers.clear();
+          for (const p of msg.players) {
+            this.remotePlayers.set(p.id, { ...p, rx: p.x, ry: p.y, ra: p.angle });
+          }
+        } else if ((msg.type === 'player:joined' || msg.type === 'player:updated') && msg.player) {
+          const existing = this.remotePlayers.get(msg.player.id);
+          if (existing) {
+            Object.assign(existing, msg.player);
+          } else {
+            this.remotePlayers.set(msg.player.id, {
+              ...msg.player,
+              rx: msg.player.x,
+              ry: msg.player.y,
+              ra: msg.player.angle,
+            });
+          }
+        } else if (msg.type === 'player:left' && msg.id) {
+          this.remotePlayers.delete(msg.id);
+        } else if (msg.type === 'fx:shot' && typeof msg.x === 'number' && typeof msg.y === 'number' && typeof msg.angle === 'number') {
+          this.bullets.push({
+            x: msg.x,
+            y: msg.y,
+            vx: Math.cos(msg.angle) * 860,
+            vy: Math.sin(msg.angle) * 860,
+            life: 0.55,
+            fromPlayer: false,
+            color: '#FBBF24',
+          });
+        } else if (msg.type === 'event:feed' && msg.text) {
+          this.callbacks.onFeedEvent({
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            text: msg.text,
+            timestamp: msg.timestamp || Date.now(),
+          });
+        }
+      };
+
+      ws.onclose = () => {
+        this.wsConnected = false;
+        this.remotePlayers.clear();
+        this.ws = null;
+        this.wsReconnectTimer = window.setTimeout(() => this.connectWebSocket(), 3500);
+      };
+
+      ws.onerror = () => {
+        ws.close();
+      };
+    } catch {
+      this.wsConnected = false;
+    }
+  }
+
+  private sendWs(msg: ClientToServerMessage) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  private emitAlert(text: string) {
+    this.alertText = text;
+    this.alertTimer = 3.2;
+  }
+
+  private spawnPopup(x: number, y: number, text: string, color = '#E5A93B') {
+    this.particles.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -52,
+      size: 16,
+      life: 1.25,
+      maxLife: 1.25,
+      color,
+      kind: 'text',
+      text,
+    });
+  }
+
+  private spawnSparks(x: number, y: number, count = 8, color = '#FBBF24') {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = 70 + Math.random() * 190;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 2.5 + Math.random() * 2.5,
+        life: 0.25 + Math.random() * 0.25,
+        maxLife: 0.5,
+        color,
+        kind: 'spark',
+      });
+    }
+  }
+
+  private spawnSmoke(x: number, y: number, size = 8, color = 'rgba(220, 224, 232, 0.48)') {
+    this.particles.push({
+      x,
+      y,
+      vx: (Math.random() - 0.5) * 32,
+      vy: (Math.random() - 0.5) * 32,
+      size,
+      life: 0.55,
+      maxLife: 0.55,
+      color,
+      kind: 'smoke',
+    });
+  }
+
+  private findNearestEnterableVehicle(maxDist = 86): VehicleEntity | null {
+    let best: VehicleEntity | null = null;
+    let bestD = maxDist;
+    for (const v of this.vehicles) {
+      if (v === this.currentVehicle) continue;
+      const d = Math.hypot(v.x - this.playerX, v.y - this.playerY);
+      if (d < bestD) {
+        bestD = d;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  private addWanted(stars: number) {
+    const prev = this.wanted;
+    this.wanted = Math.min(5, Math.max(this.wanted, stars));
+    if (this.wanted > this.sessionMaxWanted) this.sessionMaxWanted = this.wanted;
+    this.escapeTimer = 14 + this.wanted * 3;
+    if (this.wanted > prev) {
+      this.emitAlert(`Wanted Level ${this.wanted} — Lose the pursuit!`);
+      const activeCops = this.vehicles.filter((v) => v.isPolice && v !== this.currentVehicle).length;
+      if (activeCops < this.wanted + 1) {
+        const ang = Math.random() * Math.PI * 2;
+        const sx = Math.max(360, Math.min(WORLD_WIDTH - 180, this.playerX + Math.cos(ang) * 760));
+        const sy = Math.max(200, Math.min(WORLD_HEIGHT - 180, this.playerY + Math.sin(ang) * 620));
+        this.spawnPoliceCar(sx, sy);
+      }
+    }
+  }
+
+  private update(dt: number) {
+    this.timeSec += dt;
+
+    // Interpolate remote players smoothly at all times
+    for (const rp of this.remotePlayers.values()) {
+      rp.rx += (rp.x - rp.rx) * Math.min(1, dt * 10);
+      rp.ry += (rp.y - rp.ry) * Math.min(1, dt * 10);
+      const da = normalizeAngle(rp.angle - rp.ra);
+      rp.ra += da * Math.min(1, dt * 10);
+    }
+
+    // Gentle living city camera orbit on Title Screen
+    if (this.phase === 'TITLE') {
+      this.updateTrafficAndPeds(dt, false);
+      const targetX = 1140 + Math.cos(this.timeSec * 0.14) * 280;
+      const targetY = 1220 + Math.sin(this.timeSec * 0.11) * 180;
+      this.camX += (targetX - this.camX) * dt * 1.4;
+      this.camY += (targetY - this.camY) * dt * 1.4;
+      this.audio.updateLoop(0, false, false, 0, false, this.timeSec);
+      return;
+    }
+
+    const inp = this.input.poll();
+    this.lastActiveControl = inp.activeControl;
+
+    if (inp.pauseJustPressed) {
+      if (this.phase === 'PLAYING') {
+        this.pauseGame();
+        return;
+      } else if (this.phase === 'PAUSED') {
+        this.resumeGame();
+      }
+    }
+
+    if (this.phase !== 'PLAYING') {
+      this.audio.updateLoop(0, false, false, 0, false, this.timeSec);
+      return;
+    }
+
+    if (this.comboTimer > 0) this.comboTimer -= dt;
+    if (this.alertTimer > 0) this.alertTimer -= dt;
+    if (this.damageFlash > 0) this.damageFlash -= dt;
+    if (this.fireCooldown > 0) this.fireCooldown -= dt;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
+
+    // Quick vehicle repair/flip key (R or L1)
+    if (inp.repairJustPressed && this.currentVehicle) {
+      if (this.cash >= 250 && this.currentVehicle.health < this.currentVehicle.maxHealth) {
+        this.cash -= 250;
+        this.currentVehicle.health = this.currentVehicle.maxHealth;
+        this.spawnPopup(this.currentVehicle.x, this.currentVehicle.y - 30, 'Repaired -$250', '#10B981');
+        this.audio.playDoor();
+      }
+    }
+
+    // Enter / Exit Vehicle (E / F / Gamepad B / Touch button)
+    if (inp.enterJustPressed) {
+      if (this.currentVehicle) {
+        const v = this.currentVehicle;
+        v.driverId = null;
+        this.playerX = v.x + Math.cos(v.angle - Math.PI / 2) * 34;
+        this.playerY = v.y + Math.sin(v.angle - Math.PI / 2) * 34;
+        const safe = resolveCircleBuildingCollisions(this.playerX, this.playerY, 14);
+        this.playerX = safe.x;
+        this.playerY = safe.y;
+        this.currentVehicle = null;
+        this.audio.playDoor();
+      } else {
+        const near = this.findNearestEnterableVehicle(92);
+        if (near) {
+          if (near.isPolice) {
+            this.addWanted(2);
+          } else if (near.isTraffic) {
+            this.addWanted(1);
+          }
+          near.driverId = 'player';
+          near.isTraffic = false;
+          this.currentVehicle = near;
+          this.playerX = near.x;
+          this.playerY = near.y;
+          this.audio.playDoor();
+          this.spawnPopup(near.x, near.y - 28, VEHICLE_SPECS[near.type].name, '#F1F5F9');
+        }
+      }
+    }
+
+    let isBoosting = false;
+    let speedRatio = 0;
+
+    if (this.currentVehicle) {
+      const v = this.currentVehicle;
+      const spec = VEHICLE_SPECS[v.type];
+      const forwardX = Math.cos(v.angle);
+      const forwardY = Math.sin(v.angle);
+      const rightX = -forwardY;
+      const rightY = forwardX;
+
+      let fwdSpeed = v.vx * forwardX + v.vy * forwardY;
+      let latSpeed = v.vx * rightX + v.vy * rightY;
+
+      // Combine analog triggers and stick/keyboard Y axis
+      let throttleInput = inp.throttleAxis - inp.brakeAxis;
+      if (Math.abs(throttleInput) < 0.05) {
+        throttleInput = -inp.moveY;
+      }
+      const steerInput = inp.moveX;
+
+      if (inp.boost && this.nitro > 4 && Math.abs(throttleInput) >= 0) {
+        isBoosting = true;
+        this.nitro = Math.max(0, this.nitro - dt * 36);
+        throttleInput = Math.max(throttleInput, 1);
+      } else {
+        this.nitro = Math.min(100, this.nitro + dt * 7);
+      }
+
+      const maxSpd = spec.maxSpeed * (isBoosting ? 1.32 : 1);
+      const accelForce = spec.accel * (isBoosting ? 1.48 : 1);
+
+      if (throttleInput > 0.05) {
+        fwdSpeed += throttleInput * accelForce * dt;
+      } else if (throttleInput < -0.05) {
+        if (fwdSpeed > 40) {
+          fwdSpeed += throttleInput * accelForce * 1.4 * dt; // brake hard
+        } else {
+          fwdSpeed += throttleInput * accelForce * 0.58 * dt; // reverse
+        }
+      } else {
+        fwdSpeed *= Math.pow(0.28, dt);
+      }
+
+      if (inp.drift) {
+        fwdSpeed *= Math.pow(0.55, dt);
+      }
+
+      fwdSpeed = Math.max(-spec.maxSpeed * 0.42, Math.min(maxSpd, fwdSpeed));
+
+      // Responsive steering scaled by velocity
+      const steerAuthority = Math.min(1, Math.abs(fwdSpeed) / 95);
+      const dirSign = fwdSpeed >= -5 ? 1 : -1;
+      const turnRate = spec.handling * (inp.drift ? 1.32 : 1);
+      v.angle += steerInput * turnRate * steerAuthority * dirSign * dt;
+
+      // Lateral tire grip (drifting lets the tail kick out smoothly!)
+      const grip = inp.drift ? 0.72 : Math.pow(1 - spec.driftGrip, dt * 8);
+      latSpeed *= inp.drift ? Math.pow(0.26, dt) : grip;
+
+      const nfX = Math.cos(v.angle);
+      const nfY = Math.sin(v.angle);
+      const nrX = -nfY;
+      const nrY = nfX;
+      v.vx = nfX * fwdSpeed + nrX * latSpeed;
+      v.vy = nfY * fwdSpeed + nrY * latSpeed;
+
+      const prevX = v.x;
+      const prevY = v.y;
+      v.x += v.vx * dt;
+      v.y += v.vy * dt;
+
+      const col = resolveCircleBuildingCollisions(v.x, v.y, spec.width * 0.56);
+      v.x = col.x;
+      v.y = col.y;
+      if (col.collided) {
+        const impactSpeed = Math.hypot(v.vx, v.vy);
+        if (impactSpeed > 130) {
+          const dmg = (impactSpeed - 120) * 0.032;
+          v.health = Math.max(0, v.health - dmg);
+          this.shake = Math.min(10, impactSpeed / 58);
+          this.audio.playCrash(impactSpeed / 520);
+          this.spawnSparks(v.x - col.nx * 14, v.y - col.ny * 14, 7, '#F59E0B');
+        }
+        const dot = v.vx * col.nx + v.vy * col.ny;
+        if (dot < 0) {
+          v.vx -= 1.35 * dot * col.nx;
+          v.vy -= 1.35 * dot * col.ny;
+          v.vx *= 0.62;
+          v.vy *= 0.62;
+        }
+      }
+
+      // Skid marks + drift smoke + nitro gain
+      if ((inp.drift || Math.abs(latSpeed) > 85) && Math.abs(fwdSpeed) > 95) {
+        const backX = v.x - nfX * (spec.length * 0.36);
+        const backY = v.y - nfY * (spec.length * 0.36);
+        const prevBackX = prevX - nfX * (spec.length * 0.36);
+        const prevBackY = prevY - nfY * (spec.length * 0.36);
+        this.skids.push({
+          x1: prevBackX + nrX * 9,
+          y1: prevBackY + nrY * 9,
+          x2: backX + nrX * 9,
+          y2: backY + nrY * 9,
+          alpha: 0.42,
+        });
+        this.skids.push({
+          x1: prevBackX - nrX * 9,
+          y1: prevBackY - nrY * 9,
+          x2: backX - nrX * 9,
+          y2: backY - nrY * 9,
+          alpha: 0.42,
+        });
+        if (this.skids.length > 260) this.skids.splice(0, 2);
+        if (Math.random() < 0.6) {
+          this.spawnSmoke(backX + (Math.random() - 0.5) * 14, backY + (Math.random() - 0.5) * 14, 7 + Math.random() * 6);
+        }
+        this.nitro = Math.min(100, this.nitro + dt * 16);
+        this.driftScoreAccum += dt * 120;
+        if (this.driftScoreAccum > 160) {
+          this.comboText = `Drift +${Math.round(this.driftScoreAccum)}`;
+          this.comboTimer = 1.1;
+        }
+      } else if (this.driftScoreAccum > 120) {
+        const bonus = Math.round(this.driftScoreAccum);
+        this.score += bonus;
+        this.sessionScore += bonus;
+        this.totalDriftPoints += bonus;
+        this.respect += Math.round(bonus * 0.25);
+        this.spawnPopup(v.x, v.y - 34, `+${bonus} DRIFT`, '#E5A93B');
+        this.driftScoreAccum = 0;
+      } else {
+        this.driftScoreAccum = 0;
+      }
+
+      if (isBoosting && Math.random() < 0.85) {
+        const bx = v.x - nfX * (spec.length * 0.5);
+        const by = v.y - nfY * (spec.length * 0.5);
+        this.particles.push({
+          x: bx,
+          y: by,
+          vx: -nfX * 120 + (Math.random() - 0.5) * 35,
+          vy: -nfY * 120 + (Math.random() - 0.5) * 35,
+          size: 5 + Math.random() * 5,
+          life: 0.18,
+          maxLife: 0.18,
+          color: Math.random() < 0.5 ? '#F59E0B' : '#E85D2A',
+          kind: 'spark',
+        });
+      }
+
+      // If vehicle is destroyed, bail out damaged
+      if (v.health <= 0) {
+        this.spawnSparks(v.x, v.y, 24, '#F97316');
+        this.spawnSmoke(v.x, v.y, 28, 'rgba(30, 30, 34, 0.8)');
+        this.audio.playCrash(1);
+        this.shake = 12;
+        this.damagePlayer(25, 'Vehicle wrecked');
+        v.health = v.maxHealth * 0.45;
+        v.vx = 0;
+        v.vy = 0;
+      }
+
+      this.playerX = v.x;
+      this.playerY = v.y;
+      this.playerAngle = v.angle;
+      const curMph = Math.round(Math.hypot(v.vx, v.vy) * 0.24);
+      if (curMph > this.peakSpeedMph) this.peakSpeedMph = curMph;
+      speedRatio = Math.hypot(v.vx, v.vy) / spec.maxSpeed;
+    } else {
+      // On-foot movement
+      let mx = inp.moveX;
+      let my = inp.moveY;
+      const len = Math.hypot(mx, my);
+      if (len > 1) {
+        mx /= len;
+        my /= len;
+      }
+      const walkSpeed = inp.boost ? 240 : 172;
+      if (inp.boost && len > 0.1) {
+        this.nitro = Math.max(0, this.nitro - dt * 15);
+      } else {
+        this.nitro = Math.min(100, this.nitro + dt * 10);
+      }
+      this.playerX += mx * walkSpeed * dt;
+      this.playerY += my * walkSpeed * dt;
+      const col = resolveCircleBuildingCollisions(this.playerX, this.playerY, 13);
+      this.playerX = col.x;
+      this.playerY = col.y;
+      if (len > 0.1) {
+        this.playerAngle = Math.atan2(my, mx);
+      }
+    }
+
+    // Aiming (Right Analog Stick OR Mouse OR Movement Direction)
+    if (inp.hasStickAim) {
+      this.playerAimAngle = Math.atan2(inp.aimY, inp.aimX);
+    } else if (inp.mouseMovedRecently) {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const worldMouseX = inp.mouseScreenX - w / 2 + this.camX;
+      const worldMouseY = inp.mouseScreenY - h / 2 + this.camY;
+      this.playerAimAngle = Math.atan2(worldMouseY - this.playerY, worldMouseX - this.playerX);
+    } else {
+      this.playerAimAngle = this.playerAngle;
+    }
+
+    // Firing weapon (drive-by or on-foot)
+    if (inp.fire && this.fireCooldown <= 0) {
+      this.fireCooldown = 0.145;
+      const muzzleDist = this.currentVehicle ? 28 : 16;
+      const bx = this.playerX + Math.cos(this.playerAimAngle) * muzzleDist;
+      const by = this.playerY + Math.sin(this.playerAimAngle) * muzzleDist;
+      this.bullets.push({
+        x: bx,
+        y: by,
+        vx: Math.cos(this.playerAimAngle) * 900,
+        vy: Math.sin(this.playerAimAngle) * 900,
+        life: 0.62,
+        fromPlayer: true,
+        color: '#FDE047',
+      });
+      this.spawnSparks(bx, by, 3, '#FBBF24');
+      this.audio.playShot();
+      this.shake = Math.max(this.shake, 2.2);
+      this.sendWs({ type: 'fx:shot', x: bx, y: by, angle: this.playerAimAngle });
+    }
+
+    // Update AI Traffic, Police & Pedestrians
+    this.updateTrafficAndPeds(dt, true);
+
+    // Check Heist Objectives
+    this.updateObjectives(dt);
+
+    // Update Bullets
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.life -= dt;
+      if (b.life <= 0) {
+        this.bullets.splice(i, 1);
+        continue;
+      }
+      const wall = resolveCircleBuildingCollisions(b.x, b.y, 2);
+      if (wall.collided) {
+        this.spawnSparks(b.x, b.y, 4, '#E2E8F0');
+        this.bullets.splice(i, 1);
+        continue;
+      }
+
+      if (b.fromPlayer) {
+        let hit = false;
+        for (const v of this.vehicles) {
+          if (v === this.currentVehicle) continue;
+          if (Math.hypot(b.x - v.x, b.y - v.y) < 26) {
+            v.health -= 22;
+            v.hitFlash = 0.14;
+            this.spawnSparks(b.x, b.y, 6, '#F59E0B');
+            if (v.isPolice) this.addWanted(2);
+            if (v.health <= 0) {
+              this.spawnSmoke(v.x, v.y, 26, 'rgba(35,35,40,0.85)');
+              this.spawnSparks(v.x, v.y, 18, '#F97316');
+              this.audio.playCrash(0.95);
+              if (v.isPolice) {
+                this.score += 650;
+                this.sessionScore += 650;
+                this.cash += 750;
+                this.sessionCash += 750;
+                this.respect += 120;
+                this.totalTakedowns += 1;
+                this.spawnPopup(v.x, v.y - 26, '+$750 Takedown', '#E5A93B');
+                this.callbacks.onProgressSave({
+                  cash: this.cash,
+                  score: this.score,
+                  respect: this.respect,
+                  heistsCompleted: this.heistsCompleted,
+                  escapesCompleted: this.escapesCompleted,
+                });
+              }
+              v.health = v.maxHealth;
+              v.x = ROAD_X[Math.floor(Math.random() * ROAD_X.length)];
+              v.y = 220;
+            }
+            hit = true;
+            break;
+          }
+        }
+        if (hit) this.bullets.splice(i, 1);
+      } else {
+        // Enemy police shot hitting player
+        if (Math.hypot(b.x - this.playerX, b.y - this.playerY) < (this.currentVehicle ? 26 : 15)) {
+          this.damagePlayer(this.currentVehicle ? 5 : 9, 'Cornered by SCPD');
+          this.spawnSparks(b.x, b.y, 4, '#EF4444');
+          this.bullets.splice(i, 1);
+        }
+      }
+    }
+
+    // Update particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.life -= dt;
+      if (p.kind === 'smoke') {
+        p.size += dt * 16;
+      }
+      if (p.life <= 0) this.particles.splice(i, 1);
+    }
+
+    // Smooth camera follow with velocity look-ahead
+    const lookX = this.currentVehicle ? this.currentVehicle.vx * 0.22 : 0;
+    const lookY = this.currentVehicle ? this.currentVehicle.vy * 0.22 : 0;
+    this.camX += (this.playerX + lookX - this.camX) * Math.min(1, dt * 6.5);
+    this.camY += (this.playerY + lookY - this.camY) * Math.min(1, dt * 6.5);
+
+    // Update audio engine
+    this.playerIsBoosting = isBoosting;
+    this.audio.updateLoop(speedRatio, Boolean(this.currentVehicle), isBoosting, this.wanted, true, this.timeSec);
+
+    // Broadcast state to WebSocket server (~18Hz)
+    this.wsSendTimer += dt;
+    if (this.wsSendTimer >= 0.055 && this.wsConnected) {
+      this.wsSendTimer = 0;
+      this.sendWs({
+        type: 'player:update',
+        name: this.playerName,
+        x: Math.round(this.playerX * 10) / 10,
+        y: Math.round(this.playerY * 10) / 10,
+        angle: Math.round(this.playerAngle * 100) / 100,
+        speed: this.currentVehicle ? Math.round(Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy)) : 0,
+        inVehicle: Boolean(this.currentVehicle),
+        vehicleType: this.currentVehicle?.type ?? this.preferredVehicle,
+        paint: this.currentVehicle?.paint ?? this.preferredPaint,
+        wanted: this.wanted,
+        health: Math.round(this.playerHealth),
+        carryingLoot: this.carryingLoot,
+        isBoosting,
+      });
+    }
+
+    // Throttled HUD snapshot push (~15Hz)
+    this.hudThrottle += dt;
+    if (this.hudThrottle >= 0.065) {
+      this.hudThrottle = 0;
+      this.pushHud();
+    }
+  }
+
+  private updateTrafficAndPeds(dt: number, combatActive: boolean) {
+    let copSeesPlayer = false;
+
+    for (const v of this.vehicles) {
+      if (v.hitFlash > 0) v.hitFlash -= dt;
+      if (v === this.currentVehicle) continue;
+
+      if (v.isPolice) {
+        v.sirenPhase += dt * 11;
+        if (combatActive && this.wanted > 0) {
+          const dx = this.playerX - v.x;
+          const dy = this.playerY - v.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist < 520) copSeesPlayer = true;
+
+          const desiredAngle = Math.atan2(dy, dx);
+          const diff = normalizeAngle(desiredAngle - v.angle);
+          v.angle += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
+
+          const targetSpd = 240 + this.wanted * 44;
+          v.vx = Math.cos(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
+          v.vy = Math.sin(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
+          v.x += v.vx * dt;
+          v.y += v.vy * dt;
+
+          const col = resolveCircleBuildingCollisions(v.x, v.y, 18);
+          v.x = col.x;
+          v.y = col.y;
+          if (col.collided) {
+            v.angle += 0.9 * dt;
+          }
+
+          // Police shoot occasionally when close and wanted >= 2
+          if (this.wanted >= 2 && dist < 340 && Math.random() < dt * (0.45 + this.wanted * 0.14)) {
+            const shotA = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.14;
+            this.bullets.push({
+              x: v.x + Math.cos(shotA) * 26,
+              y: v.y + Math.sin(shotA) * 26,
+              vx: Math.cos(shotA) * 560,
+              vy: Math.sin(shotA) * 560,
+              life: 0.72,
+              fromPlayer: false,
+              color: '#F87171',
+            });
+          }
+        } else {
+          // Idle patrol cruise
+          v.vx *= Math.pow(0.15, dt);
+          v.vy *= Math.pow(0.15, dt);
+        }
+      } else if (v.isTraffic && v.driverId === 'ai') {
+        const cruise = 135;
+        if (v.aiAxis === 'x') {
+          v.angle = v.aiDir === 1 ? 0 : Math.PI;
+          v.vx = v.aiDir * cruise;
+          v.vy = 0;
+          v.x += v.vx * dt;
+          if (v.x > WORLD_WIDTH - 220) v.x = 320;
+          if (v.x < 300) v.x = WORLD_WIDTH - 240;
+        } else {
+          v.angle = v.aiDir === 1 ? Math.PI / 2 : -Math.PI / 2;
+          v.vx = 0;
+          v.vy = v.aiDir * cruise;
+          v.y += v.vy * dt;
+          if (v.y > WORLD_HEIGHT - 120) v.y = 140;
+          if (v.y < 120) v.y = WORLD_HEIGHT - 140;
+        }
+      } else {
+        v.vx *= Math.pow(0.18, dt);
+        v.vy *= Math.pow(0.18, dt);
+      }
+
+      // Vehicle-to-player collision
+      if (combatActive) {
+        const dx = this.playerX - v.x;
+        const dy = this.playerY - v.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = this.currentVehicle ? 34 : 24;
+        if (dist < minDist && dist > 0.01) {
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const push = (minDist - dist) * 0.6;
+          if (this.currentVehicle) {
+            this.currentVehicle.x += nx * push;
+            this.currentVehicle.y += ny * push;
+            v.x -= nx * push;
+            v.y -= ny * push;
+            const relSpd = Math.hypot(this.currentVehicle.vx - v.vx, this.currentVehicle.vy - v.vy);
+            if (relSpd > 140) {
+              this.shake = Math.min(9, relSpd / 55);
+              this.spawnSparks((this.playerX + v.x) / 2, (this.playerY + v.y) / 2, 6);
+              this.audio.playCrash(relSpd / 480);
+              if (v.isPolice) this.addWanted(Math.max(1, this.wanted));
+            }
+          } else {
+            this.playerX += nx * push * 1.4;
+            this.playerY += ny * push * 1.4;
+            if (Math.hypot(v.vx, v.vy) > 120) {
+              this.damagePlayer(8, v.isPolice ? 'Run down by pursuit' : 'Hit by traffic');
+            }
+          }
+        }
+      }
+    }
+
+    // Escape countdown when no cop sees you
+    if (combatActive && this.wanted > 0) {
+      if (copSeesPlayer) {
+        this.escapeTimer = Math.min(18, this.escapeTimer + dt * 0.9);
+      } else {
+        this.escapeTimer -= dt;
+        if (this.escapeTimer <= 0) {
+          const escapeBonus = this.wanted * 500;
+          this.wanted = 0;
+          this.escapesCompleted += 1;
+          this.cash += escapeBonus;
+          this.sessionCash += escapeBonus;
+          this.score += escapeBonus;
+          this.sessionScore += escapeBonus;
+          this.respect += escapeBonus * 0.3;
+          this.audio.playCash();
+          this.spawnPopup(this.playerX, this.playerY - 36, `Evaded +$${escapeBonus}`, '#10B981');
+          this.emitAlert('Pursuit lost — Heat cleared!');
+          this.callbacks.onProgressSave({
+            cash: this.cash,
+            score: this.score,
+            respect: this.respect,
+            heistsCompleted: this.heistsCompleted,
+            escapesCompleted: this.escapesCompleted,
+          });
+        }
+      }
+    }
+
+    // Pedestrians
+    for (const p of this.peds) {
+      if (p.panicTimer > 0) p.panicTimer -= dt;
+      const spd = p.panicTimer > 0 ? p.speed * 2.1 : p.speed;
+      if (p.axis === 'x') {
+        p.x += p.dir * spd * dt;
+        p.angle = p.dir === 1 ? 0 : Math.PI;
+        if (p.x > 2920) p.dir = -1;
+        if (p.x < 340) p.dir = 1;
+      } else {
+        p.y += p.dir * spd * dt;
+        p.angle = p.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+        if (p.y > 2240) p.dir = -1;
+        if (p.y < 180) p.dir = 1;
+      }
+      if (combatActive && Math.hypot(p.x - this.playerX, p.y - this.playerY) < 90) {
+        p.panicTimer = 2.0;
+      }
+    }
+  }
+
+  private updateObjectives(_dt: number) {
+    if (!this.carryingLoot) {
+      const target = HEIST_POINTS[this.activeHeistIdx];
+      if (Math.hypot(this.playerX - target.x, this.playerY - target.y) < 56) {
+        this.carryingLoot = true;
+        this.lootValue = target.reward ?? 7500;
+        this.activeDropoffIdx = (this.activeDropoffIdx + 1) % DROPOFF_POINTS.length;
+        const drop = DROPOFF_POINTS[this.activeDropoffIdx];
+        this.addWanted(Math.min(5, 1 + Math.floor(this.heistsCompleted / 2) + 1));
+        this.audio.playCash();
+        this.spawnPopup(target.x, target.y - 30, `Grabbed $${this.lootValue.toLocaleString()}!`, '#E5A93B');
+        this.emitAlert(`Deliver the drop to ${drop.name}`);
+        this.sendWs({
+          type: 'event:announce',
+          text: `${this.playerName} grabbed the ${target.name} haul`,
+        });
+      }
+    } else {
+      const drop = DROPOFF_POINTS[this.activeDropoffIdx];
+      if (Math.hypot(this.playerX - drop.x, this.playerY - drop.y) < 62) {
+        const payout = this.lootValue;
+        this.carryingLoot = false;
+        this.lootValue = 0;
+        this.cash += payout;
+        this.sessionCash += payout;
+        this.score += payout;
+        this.sessionScore += payout;
+        this.respect += Math.round(payout * 0.2);
+        this.heistsCompleted += 1;
+        this.sessionHeists += 1;
+        this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 35);
+        this.activeHeistIdx = (this.activeHeistIdx + 1) % HEIST_POINTS.length;
+        this.audio.playCash();
+        this.spawnPopup(drop.x, drop.y - 32, `BANKED +$${payout.toLocaleString()}`, '#10B981');
+        this.emitAlert('Haul banked! Next contract marked.');
+        this.sendWs({
+          type: 'event:announce',
+          text: `${this.playerName} banked $${payout.toLocaleString()} at ${drop.name}`,
+        });
+        this.callbacks.onProgressSave({
+          cash: this.cash,
+          score: this.score,
+          respect: this.respect,
+          heistsCompleted: this.heistsCompleted,
+          escapesCompleted: this.escapesCompleted,
+        });
+      }
+    }
+  }
+
+  private damagePlayer(amount: number, reason: string) {
+    if (this.playerArmor > 0) {
+      const absorbed = Math.min(this.playerArmor, amount * 0.65);
+      this.playerArmor -= absorbed;
+      this.playerHealth -= amount - absorbed;
+    } else {
+      this.playerHealth -= amount;
+    }
+    this.damageFlash = 0.22;
+    this.shake = Math.max(this.shake, 4.5);
+
+    if (this.playerHealth <= 0) {
+      this.playerHealth = 0;
+      this.phase = 'BUSTED';
+      this.bustedReason = reason;
+      this.callbacks.onRunEnded({
+        cashEarned: Math.round(this.sessionCash),
+        scoreEarned: Math.round(this.sessionScore),
+        heistsDone: this.sessionHeists,
+        maxWanted: this.sessionMaxWanted,
+        durationSec: Math.max(1, Math.round(this.timeSec - this.sessionStartSec)),
+        vehicle: this.currentVehicle?.type ?? this.preferredVehicle,
+        controlUsed: this.lastActiveControl,
+      });
+      this.pushHud();
+    }
+  }
+
+  private pushHud() {
+    const objPoint = this.carryingLoot
+      ? DROPOFF_POINTS[this.activeDropoffIdx]
+      : HEIST_POINTS[this.activeHeistIdx];
+    const objDist = Math.round(Math.hypot(objPoint.x - this.playerX, objPoint.y - this.playerY) / 4);
+    const nearby = !this.currentVehicle ? this.findNearestEnterableVehicle(92) : null;
+    const speedPx = this.currentVehicle ? Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy) : 0;
+    const diag = this.input.getDiagnostics();
+
+    this.callbacks.onHudUpdate({
+      phase: this.phase,
+      cash: Math.round(this.cash),
+      sessionCash: Math.round(this.sessionCash),
+      score: Math.round(this.score),
+      respect: Math.round(this.respect),
+      health: Math.round(this.playerHealth),
+      maxHealth: this.playerMaxHealth,
+      armor: Math.round(this.playerArmor),
+      nitro: Math.round(this.nitro),
+      speedMph: Math.round(speedPx * 0.24),
+      wanted: this.wanted,
+      escapeTimer: Math.max(0, Math.round(this.escapeTimer)),
+      inVehicle: Boolean(this.currentVehicle),
+      vehicleName: this.currentVehicle ? VEHICLE_SPECS[this.currentVehicle.type].name : 'On Foot',
+      vehicleId: this.currentVehicle?.type ?? this.preferredVehicle,
+      vehicleHealth: this.currentVehicle ? Math.round(this.currentVehicle.health) : 0,
+      vehicleMaxHealth: this.currentVehicle ? this.currentVehicle.maxHealth : 100,
+      canEnterVehicle: Boolean(nearby),
+      nearbyVehicleName: nearby ? VEHICLE_SPECS[nearby.type].name : '',
+      carryingLoot: this.carryingLoot,
+      lootValue: this.lootValue,
+      objectiveLabel: this.carryingLoot ? `Drop: ${objPoint.name}` : `Heist: ${objPoint.name}`,
+      objectiveDistance: objDist,
+      districtName: getDistrictName(this.playerX, this.playerY),
+      heistsCompleted: this.heistsCompleted,
+      onlineCount: this.remotePlayers.size + 1,
+      wsConnected: this.wsConnected,
+      activeControl: this.lastActiveControl,
+      gamepadConnected: diag.connected,
+      gamepadName: diag.name,
+      comboText: this.comboTimer > 0 ? this.comboText : '',
+      alertText: this.alertTimer > 0 ? this.alertText : '',
+      bustedReason: this.bustedReason,
+      timeOfDay: this.timeOfDay,
+      muted: this.audio.isMuted(),
+      taskStats: {
+        heists: this.heistsCompleted,
+        driftPoints: Math.round(this.totalDriftPoints),
+        escapes: this.escapesCompleted,
+        takedowns: this.totalTakedowns,
+        topSpeedMph: this.peakSpeedMph,
+      },
+    });
+  }
+
+  private render() {
+    const ctx = this.ctx;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const pal = TIME_PALETTES[this.timeOfDay];
+
+    ctx.fillStyle = pal.oceanDeep;
+    ctx.fillRect(0, 0, w, h);
+
+    const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+    const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
+
+    ctx.save();
+    ctx.translate(Math.round(w / 2 - this.camX + sx), Math.round(h / 2 - this.camY + sy));
+
+    // Base coastal ground
+    ctx.fillStyle = pal.ground;
+    ctx.fillRect(220, 0, WORLD_WIDTH - 220, WORLD_HEIGHT);
+
+    // Sandy Beach strip
+    ctx.fillStyle = pal.sand;
+    ctx.fillRect(225, 0, 108, WORLD_HEIGHT);
+
+    // Palm Park grass
+    ctx.fillStyle = pal.park;
+    ctx.fillRect(1084, 1344, 432, 392);
+    // Stone walkways in park
+    ctx.fillStyle = pal.sidewalk;
+    ctx.fillRect(1285, 1344, 26, 392);
+    ctx.fillRect(1084, 1545, 432, 24);
+
+    // Animated Ocean Bay
+    ctx.fillStyle = pal.ocean;
+    ctx.fillRect(0, 0, 232, WORLD_HEIGHT);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 3;
+    for (let y = 0; y < WORLD_HEIGHT; y += 64) {
+      const waveOffset = Math.sin(this.timeSec * 1.4 + y * 0.04) * 14;
+      ctx.beginPath();
+      ctx.moveTo(205 + waveOffset * 0.4, y);
+      ctx.quadraticCurveTo(222 + waveOffset, y + 18, 210 + waveOffset * 0.3, y + 36);
+      ctx.stroke();
+    }
+
+    // Park pond
+    const pond = WATER_ZONES[1];
+    ctx.fillStyle = pal.ocean;
+    ctx.beginPath();
+    ctx.roundRect(pond.x, pond.y, pond.w, pond.h, 28);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Wooden Pier
+    ctx.fillStyle = '#5D4430';
+    ctx.fillRect(PIER_RECT.x, PIER_RECT.y, PIER_RECT.w, PIER_RECT.h);
+    ctx.strokeStyle = '#3B2A1D';
+    ctx.lineWidth = 2;
+    for (let px = PIER_RECT.x; px < PIER_RECT.x + PIER_RECT.w; px += 16) {
+      ctx.beginPath();
+      ctx.moveTo(px, PIER_RECT.y);
+      ctx.lineTo(px, PIER_RECT.y + PIER_RECT.h);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#9B7B5C';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(PIER_RECT.x, PIER_RECT.y, PIER_RECT.w, PIER_RECT.h);
+
+    // Sidewalks & Road Network
+    ctx.fillStyle = pal.sidewalk;
+    for (const ry of ROAD_Y) {
+      ctx.fillRect(290, ry - ROAD_WIDTH / 2 - 14, WORLD_WIDTH - 340, ROAD_WIDTH + 28);
+    }
+    for (const rx of ROAD_X) {
+      ctx.fillRect(rx - ROAD_WIDTH / 2 - 14, 120, ROAD_WIDTH + 28, WORLD_HEIGHT - 160);
+    }
+
+    // Asphalt roads
+    ctx.fillStyle = pal.road;
+    for (const ry of ROAD_Y) {
+      ctx.fillRect(300, ry - ROAD_WIDTH / 2, WORLD_WIDTH - 360, ROAD_WIDTH);
+    }
+    for (const rx of ROAD_X) {
+      ctx.fillRect(rx - ROAD_WIDTH / 2, 130, ROAD_WIDTH, WORLD_HEIGHT - 180);
+    }
+
+    // Dashed golden centerlines
+    ctx.strokeStyle = 'rgba(229, 169, 59, 0.65)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([20, 22]);
+    for (const ry of ROAD_Y) {
+      ctx.beginPath();
+      ctx.moveTo(310, ry);
+      ctx.lineTo(WORLD_WIDTH - 80, ry);
+      ctx.stroke();
+    }
+    for (const rx of ROAD_X) {
+      ctx.beginPath();
+      ctx.moveTo(rx, 140);
+      ctx.lineTo(rx, WORLD_HEIGHT - 60);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Intersection zebra crosswalks
+    ctx.fillStyle = 'rgba(241, 245, 249, 0.42)';
+    for (const rx of ROAD_X) {
+      for (const ry of ROAD_Y) {
+        for (let s = -48; s <= 36; s += 16) {
+          ctx.fillRect(rx + s, ry - ROAD_WIDTH / 2 - 2, 8, 18);
+          ctx.fillRect(rx + s, ry + ROAD_WIDTH / 2 - 16, 8, 18);
+        }
+      }
+    }
+
+    // Tire skid marks
+    ctx.strokeStyle = 'rgba(12, 14, 18, 0.55)';
+    ctx.lineWidth = 4;
+    for (const s of this.skids) {
+      ctx.beginPath();
+      ctx.moveTo(s.x1, s.y1);
+      ctx.lineTo(s.x2, s.y2);
+      ctx.stroke();
+    }
+
+    // Active Objective Beacon (Heist pickup or Safe Dropoff)
+    const obj = this.carryingLoot
+      ? DROPOFF_POINTS[this.activeDropoffIdx]
+      : HEIST_POINTS[this.activeHeistIdx];
+    const pulse = 0.5 + 0.5 * Math.sin(this.timeSec * 5.2);
+    const beaconColor = this.carryingLoot ? '#10B981' : '#E5A93B';
+    ctx.save();
+    ctx.strokeStyle = beaconColor;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.55 + pulse * 0.4;
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, 38 + pulse * 14, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = beaconColor;
+    ctx.beginPath();
+    ctx.arc(obj.x, obj.y, 44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // Icon diamond in center
+    ctx.fillStyle = beaconColor;
+    ctx.beginPath();
+    ctx.moveTo(obj.x, obj.y - 12);
+    ctx.lineTo(obj.x + 12, obj.y);
+    ctx.lineTo(obj.x, obj.y + 12);
+    ctx.lineTo(obj.x - 12, obj.y);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Pedestrians
+    for (const p of this.peds) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.arc(3, 4, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(p.angle);
+      ctx.fillStyle = p.shirt;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 5.5, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#E5B994';
+      ctx.beginPath();
+      ctx.arc(1, 0, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Remote Multiplayer Players (in cars or on foot)
+    for (const rp of this.remotePlayers.values()) {
+      if (rp.inVehicle) {
+        this.drawVehicle(ctx, rp.rx, rp.ry, rp.ra, rp.vehicleType, rp.paint, false, rp.isBoosting, 0, pal.lightsOn, false);
+      } else {
+        this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, '#38BDF8', rp.ra);
+      }
+      // Crisp floating player tag
+      ctx.fillStyle = 'rgba(11, 15, 20, 0.78)';
+      ctx.font = '600 11px Manrope, sans-serif';
+      const label = rp.name;
+      const tw = ctx.measureText(label).width;
+      ctx.fillRect(rp.rx - tw / 2 - 5, rp.ry - 42, tw + 10, 17);
+      ctx.fillStyle = '#F1F5F9';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, rp.rx, rp.ry - 30);
+    }
+
+    // All Vehicles
+    for (const v of this.vehicles) {
+      const isBoost = v === this.currentVehicle && this.playerIsBoosting;
+      this.drawVehicle(
+        ctx,
+        v.x,
+        v.y,
+        v.angle,
+        v.type,
+        v.paint,
+        v.isPolice,
+        isBoost,
+        v.sirenPhase,
+        pal.lightsOn,
+        v.hitFlash > 0
+      );
+    }
+
+    // Local On-Foot Player
+    if (!this.currentVehicle) {
+      this.drawOnFootPlayer(ctx, this.playerX, this.playerY, this.playerAngle, '#E85D2A', this.playerAimAngle);
+    }
+
+    // Bullets
+    for (const b of this.bullets) {
+      ctx.strokeStyle = b.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(b.x, b.y);
+      ctx.lineTo(b.x - b.vx * 0.025, b.y - b.vy * 0.025);
+      ctx.stroke();
+    }
+
+    // Buildings (drawn above ground with crisp directional drop shadows & rooftop detail)
+    for (const b of BUILDINGS) {
+      // Cast sun shadow
+      ctx.fillStyle = pal.shadow;
+      ctx.fillRect(b.x + b.height * pal.sunDx * 0.55, b.y + b.height * pal.sunDy * 0.55, b.w, b.h);
+
+      // Subtle side extrusion lip
+      ctx.fillStyle = b.wallColor;
+      ctx.fillRect(b.x, b.y + 6, b.w, b.h);
+
+      // Main rooftop
+      ctx.fillStyle = b.roofColor;
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+
+      // Crisp parapet trim
+      ctx.strokeStyle = b.trimColor;
+      ctx.lineWidth = b.kind === 'tower' ? 4 : 2.5;
+      ctx.strokeRect(b.x + 2, b.y + 2, b.w - 4, b.h - 4);
+
+      if (b.kind === 'tower') {
+        // Rooftop glass deck / mechanical penthouses
+        ctx.fillStyle = 'rgba(15, 23, 34, 0.35)';
+        ctx.fillRect(b.x + 18, b.y + 18, b.w - 36, b.h - 36);
+        if (b.w >= 160 && b.h >= 160) {
+          ctx.strokeStyle = 'rgba(229, 169, 59, 0.38)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(b.x + b.w / 2, b.y + b.h / 2, 26, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+      } else if (b.kind === 'container') {
+        ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+        ctx.lineWidth = 2;
+        for (let cx = b.x + 14; cx < b.x + b.w - 8; cx += 14) {
+          ctx.beginPath();
+          ctx.moveTo(cx, b.y + 4);
+          ctx.lineTo(cx, b.y + b.h - 4);
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Swaying Palm & Park Trees
+    for (const t of TREES) {
+      const sway = Math.sin(this.timeSec * 1.6 + t.x * 0.03) * 2.5;
+      ctx.fillStyle = pal.shadow;
+      ctx.beginPath();
+      ctx.arc(t.x + 9, t.y + 8, t.r * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (t.kind === 'palm') {
+        ctx.save();
+        ctx.translate(t.x + sway, t.y + sway * 0.4);
+        ctx.fillStyle = '#3B6F46';
+        for (let f = 0; f < 6; f++) {
+          ctx.save();
+          ctx.rotate((f * Math.PI) / 3 + 0.2);
+          ctx.beginPath();
+          ctx.ellipse(t.r * 0.55, 0, t.r * 0.65, t.r * 0.22, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.fillStyle = '#6A523B';
+        ctx.beginPath();
+        ctx.arc(0, 0, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.fillStyle = '#2F6642';
+        ctx.beginPath();
+        ctx.arc(t.x + sway * 0.3, t.y, t.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#4B8A5B';
+        ctx.beginPath();
+        ctx.arc(t.x - 4 + sway * 0.3, t.y - 4, t.r * 0.62, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Particles & Floating Text Popups
+    for (const p of this.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      if (p.kind === 'text' && p.text) {
+        ctx.font = '700 15px Barlow Condensed, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#0B0F14';
+        ctx.fillText(p.text, p.x + 1, p.y + 1);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x, p.y);
+      } else {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Diegetic Objective Direction Arrow around Player
+    if (this.phase === 'PLAYING') {
+      const dx = obj.x - this.playerX;
+      const dy = obj.y - this.playerY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 110) {
+        const ang = Math.atan2(dy, dx);
+        const ax = this.playerX + Math.cos(ang) * 58;
+        const ay = this.playerY + Math.sin(ang) * 58;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.fillStyle = beaconColor;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.lineTo(-6, -6);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(-6, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+
+    // Atmospheric tint overlay
+    ctx.fillStyle = pal.ambientOverlay;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle damage vignette
+    if (this.damageFlash > 0) {
+      ctx.fillStyle = `rgba(220, 38, 38, ${this.damageFlash * 0.9})`;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // Render Radar Minimap
+    this.renderMinimap();
+  }
+
+  private drawOnFootPlayer(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    angle: number,
+    color: string,
+    aimAngle: number
+  ) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.36)';
+    ctx.beginPath();
+    ctx.arc(3, 5, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.rotate(aimAngle);
+    // Shoulders
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 8, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Extended aim arm
+    ctx.fillStyle = '#E2E8F0';
+    ctx.fillRect(4, 3, 12, 3.5);
+    // Head
+    ctx.fillStyle = '#F0C7A4';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1E293B';
+    ctx.beginPath();
+    ctx.arc(-1, 0, 5.4, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.fill();
+    ctx.restore();
+    void angle;
+  }
+
+  private drawVehicle(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    angle: number,
+    type: VehicleId,
+    paint: string,
+    isPolice: boolean,
+    isBoosting: boolean,
+    sirenPhase: number,
+    lightsOn: boolean,
+    hitFlash: boolean
+  ) {
+    const spec = VEHICLE_SPECS[type];
+    const hw = spec.length / 2;
+    const hh = spec.width / 2;
+
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+
+    // Headlight cones
+    if (lightsOn) {
+      const grad = ctx.createLinearGradient(hw, 0, hw + 95, 0);
+      grad.addColorStop(0, 'rgba(255, 240, 195, 0.34)');
+      grad.addColorStop(1, 'rgba(255, 240, 195, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(hw - 2, -hh + 3);
+      ctx.lineTo(hw + 95, -hh - 20);
+      ctx.lineTo(hw + 95, hh + 20);
+      ctx.lineTo(hw - 2, hh - 3);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Contact shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.roundRect(-hw + 3, -hh + 5, spec.length, spec.width, 7);
+    ctx.fill();
+
+    // Tires
+    ctx.fillStyle = '#11151B';
+    ctx.fillRect(hw - 15, -hh - 2, 10, 4);
+    ctx.fillRect(hw - 15, hh - 2, 10, 4);
+    ctx.fillRect(-hw + 6, -hh - 2, 10, 4);
+    ctx.fillRect(-hw + 6, hh - 2, 10, 4);
+
+    // Main body
+    ctx.fillStyle = hitFlash ? '#FFFFFF' : paint;
+    ctx.beginPath();
+    ctx.roundRect(-hw, -hh, spec.length, spec.width, type === 'supercar' ? 8 : 6);
+    ctx.fill();
+
+    // Police livery
+    if (isPolice) {
+      ctx.fillStyle = '#F1F5F9';
+      ctx.fillRect(-9, -hh + 1, 18, spec.width - 2);
+    } else if (type === 'muscle') {
+      // Racing twin stripe
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
+      ctx.fillRect(-hw + 2, -3.5, spec.length - 4, 2.5);
+      ctx.fillRect(-hw + 2, 1, spec.length - 4, 2.5);
+    }
+
+    // Windshield & Cabin
+    ctx.fillStyle = '#16202C';
+    ctx.beginPath();
+    ctx.roundRect(-hw * 0.48, -hh + 4, spec.length * 0.46, spec.width - 8, 4);
+    ctx.fill();
+
+    // Roof panel (open for Roadster)
+    if (type === 'roadster') {
+      ctx.fillStyle = '#8B6244';
+      ctx.fillRect(-hw * 0.34, -hh + 6, 12, spec.width - 12);
+    } else {
+      ctx.fillStyle = isPolice ? '#F8FAFC' : 'rgba(255,255,255,0.16)';
+      ctx.fillRect(-hw * 0.28, -hh + 5.5, spec.length * 0.24, spec.width - 11);
+    }
+
+    // Headlights & Taillights
+    ctx.fillStyle = '#FEF08A';
+    ctx.fillRect(hw - 3, -hh + 3, 3, 6);
+    ctx.fillRect(hw - 3, hh - 9, 3, 6);
+    ctx.fillStyle = '#EF4444';
+    ctx.fillRect(-hw, -hh + 3, 3, 6);
+    ctx.fillRect(-hw, hh - 9, 3, 6);
+
+    // Police flashing roof lightbar
+    if (isPolice && (this.wanted > 0 || isBoosting)) {
+      const redOn = Math.sin(sirenPhase) > 0;
+      ctx.fillStyle = redOn ? '#EF4444' : '#3B82F6';
+      ctx.fillRect(-2, -hh + 5, 5, 8);
+      ctx.fillStyle = redOn ? '#3B82F6' : '#EF4444';
+      ctx.fillRect(-2, hh - 13, 5, 8);
+
+      ctx.fillStyle = redOn ? 'rgba(239,68,68,0.28)' : 'rgba(59,130,246,0.28)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  private renderMinimap() {
+    if (!this.minimapCanvas || !this.minimapCtx) return;
+    const mctx = this.minimapCtx;
+    const mw = this.minimapCanvas.width;
+    const mh = this.minimapCanvas.height;
+    const scaleX = mw / WORLD_WIDTH;
+    const scaleY = mh / WORLD_HEIGHT;
+
+    mctx.clearRect(0, 0, mw, mh);
+    mctx.fillStyle = '#142B36';
+    mctx.fillRect(0, 0, mw, mh);
+    mctx.fillStyle = '#212A34';
+    mctx.fillRect(225 * scaleX, 0, mw, mh);
+
+    // Roads
+    mctx.strokeStyle = '#3B4654';
+    mctx.lineWidth = Math.max(2, ROAD_WIDTH * scaleX);
+    for (const ry of ROAD_Y) {
+      mctx.beginPath();
+      mctx.moveTo(290 * scaleX, ry * scaleY);
+      mctx.lineTo(mw, ry * scaleY);
+      mctx.stroke();
+    }
+    for (const rx of ROAD_X) {
+      mctx.beginPath();
+      mctx.moveTo(rx * scaleX, 120 * scaleY);
+      mctx.lineTo(rx * scaleX, mh);
+      mctx.stroke();
+    }
+
+    // Buildings
+    mctx.fillStyle = '#11161D';
+    for (const b of BUILDINGS) {
+      mctx.fillRect(b.x * scaleX, b.y * scaleY, b.w * scaleX, b.h * scaleY);
+    }
+
+    // Objective blip
+    const obj = this.carryingLoot
+      ? DROPOFF_POINTS[this.activeDropoffIdx]
+      : HEIST_POINTS[this.activeHeistIdx];
+    mctx.fillStyle = this.carryingLoot ? '#10B981' : '#E5A93B';
+    mctx.beginPath();
+    mctx.arc(obj.x * scaleX, obj.y * scaleY, 4.5, 0, Math.PI * 2);
+    mctx.fill();
+
+    // Police blips when wanted
+    if (this.wanted > 0) {
+      mctx.fillStyle = Math.sin(this.timeSec * 10) > 0 ? '#EF4444' : '#3B82F6';
+      for (const v of this.vehicles) {
+        if (v.isPolice && v !== this.currentVehicle) {
+          mctx.beginPath();
+          mctx.arc(v.x * scaleX, v.y * scaleY, 3, 0, Math.PI * 2);
+          mctx.fill();
+        }
+      }
+    }
+
+    // Remote online players
+    mctx.fillStyle = '#38BDF8';
+    for (const rp of this.remotePlayers.values()) {
+      mctx.beginPath();
+      mctx.arc(rp.rx * scaleX, rp.ry * scaleY, 3.2, 0, Math.PI * 2);
+      mctx.fill();
+    }
+
+    // Local player arrow
+    mctx.save();
+    mctx.translate(this.playerX * scaleX, this.playerY * scaleY);
+    mctx.rotate(this.playerAngle);
+    mctx.fillStyle = '#FFFFFF';
+    mctx.beginPath();
+    mctx.moveTo(5.5, 0);
+    mctx.lineTo(-4, -3.8);
+    mctx.lineTo(-4, 3.8);
+    mctx.closePath();
+    mctx.fill();
+    mctx.restore();
+  }
+}
