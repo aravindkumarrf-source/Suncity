@@ -3,7 +3,6 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import { createServer as createViteServer } from 'vite';
 import type { ClientToServerMessage, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
 
@@ -40,7 +39,11 @@ function sanitizePaint(value: unknown): string {
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   const server = http.createServer(app);
+  // Render reverse proxy requires keepAlive/headers timeouts >= 120s to avoid intermittent 502s
+  server.keepAliveTimeout = 120000;
+  server.headersTimeout = 125000;
 
   // Authoritative online lobby state
   const players = new Map<string, RemotePlayerState>();
@@ -62,6 +65,9 @@ async function startServer() {
 
   // WebSocket server mounted on the same HTTP server / port
   const wss = new WebSocketServer({ server, path: '/ws' });
+  wss.on('error', (err) => {
+    console.error('WebSocket server error:', err);
+  });
 
   function broadcast(payload: ServerToClientMessage, exclude?: WebSocket) {
     const raw = JSON.stringify(payload);
@@ -73,6 +79,9 @@ async function startServer() {
   }
 
   wss.on('connection', (ws) => {
+    ws.on('error', (err) => {
+      console.error('WebSocket client error:', err);
+    });
     const id = `drv-${Date.now().toString(36)}-${nextClientSeq++}`;
     socketToId.set(ws, id);
 
@@ -220,10 +229,15 @@ async function startServer() {
     }
   }, 15000);
 
-  const distPath = path.resolve(import.meta.dirname ?? process.cwd(), 'dist');
+  const distCandidates = [
+    path.resolve(import.meta.dirname ?? process.cwd(), 'dist'),
+    path.resolve(process.cwd(), 'dist'),
+  ];
+  const distPath = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? distCandidates[0];
   const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
 
   if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -240,6 +254,7 @@ async function startServer() {
     });
   } else {
     console.warn(`Production build not found at ${distPath}; falling back to Vite middleware.`);
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -248,7 +263,9 @@ async function startServer() {
   }
 
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Sunline City server listening on http://0.0.0.0:${PORT}`);
+    console.log(
+      `Sunline City server listening on http://0.0.0.0:${PORT} (mode=${isProduction ? 'production' : 'development'}, dist=${hasBuiltDist})`
+    );
   });
 }
 
