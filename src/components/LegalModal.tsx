@@ -133,7 +133,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
                   <li><strong className="text-[#CBD5E1]">1-Hour Trial Pass (₹{GAME_TRIAL_PRICE_INR}):</strong> One-time payment granting 60 minutes of full online play once verified.</li>
                   <li><strong className="text-[#CBD5E1]">Full Game Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting unlimited online play across supported browsers and devices signed into your Google account.</li>
-                  <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID (no automatic recurring charges or hidden fees).</li>
+                  <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID — payment confirmation within 3 minutes (no automatic recurring charges or hidden fees).</li>
                 </ul>
               </div>
               <div className="space-y-1.5">

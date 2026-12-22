@@ -288,7 +288,7 @@ export function PurchaseModal({
               <div>Submitted UTR: <span className="text-[#F1F5F9]">{pendingOrder.utr}</span></div>
             </div>
             <p className="text-xs text-[#CBD5E1] leading-relaxed">
-              The store owner will confirm this payment in their UPI app and unlock <span className="text-white font-medium">{userEmail}</span>. Click <span className="text-white font-medium">Check Status</span> once approved.
+              <span className="text-[#E5A93B] font-semibold">Payment confirmation within 3 minutes:</span> The store owner will verify this payment in their UPI app and unlock <span className="text-white font-medium">{userEmail}</span>. Click <span className="text-white font-medium">Check Status</span> to refresh.
             </p>
           </div>
         )}
@@ -466,7 +466,7 @@ export function PurchaseModal({
             <ShieldCheck className="w-4 h-4 text-[#9AA7B8] shrink-0 mt-0.5" />
             <div className="space-y-1.5">
               <p>
-                Zero-fee direct UPI transfer — one-time payment with no auto-renewal. Access unlocks as soon as the store owner confirms your UTR.
+                Zero-fee direct UPI transfer — one-time payment with no auto-renewal. <span className="text-[#F1F5F9] font-medium">Payment confirmation within 3 minutes</span> after you submit your UTR.
               </p>
               {onOpenLegal && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px]">

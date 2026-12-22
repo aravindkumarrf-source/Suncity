@@ -228,7 +228,7 @@ service cloud.firestore {
         && data.email.size() >= 3
         && data.email.size() <= 200
         && ((data.edition == 'trial' && data.priceInr == 137 && data.durationSec == 3600)
-            || (data.edition == 'full' && data.priceInr == 573 && data.durationSec == 0))
+            || (data.edition == 'full' && data.priceInr == 791 && data.durationSec == 0))
         && data.currency == 'INR'
         && data.orderCode is string
         && data.orderCode.size() >= 8
@@ -284,7 +284,7 @@ service cloud.firestore {
         && data.buyerName.size() >= 1
         && data.buyerName.size() <= 40
         && ((data.edition == 'trial' && data.amountInr == 137)
-            || (data.edition == 'full' && data.amountInr == 573))
+            || (data.edition == 'full' && data.amountInr == 791))
         && data.currency == 'INR'
         && data.paymentMethod == 'upi_manual'
         && data.utr is string

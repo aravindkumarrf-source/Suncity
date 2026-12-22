@@ -130,7 +130,7 @@ export type LicenseEdition = 'trial' | 'full';
 
 export const GAME_TRIAL_PRICE_INR = 137;
 export const GAME_TRIAL_DURATION_SEC = 3600; // 1 hour
-export const GAME_PRICE_INR = 573;
+export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 
 export const TRIAL_PERKS: string[] = [

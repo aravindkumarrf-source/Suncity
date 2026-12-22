@@ -231,7 +231,7 @@ export function WebsiteSections({
 
   return (
     <div className="bg-[#0B0F14] text-[#F1F5F9]">
-      {/* Section 0: Buy 1-Hour Trial (Rs 137) or Full Game (Rs 573) */}
+      {/* Section 0: Buy 1-Hour Trial (Rs 137) or Full Game (Rs 791) */}
       <section id="buy" className="max-w-6xl mx-auto px-6 py-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
@@ -239,7 +239,7 @@ export function WebsiteSections({
               Choose Your Access Pass
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
-              Try Sunline City for 1 hour at ₹{GAME_TRIAL_PRICE_INR} or unlock unlimited lifetime access for ₹{GAME_PRICE_INR} with your Gmail account.
+              Try Sunline City for 1 hour at ₹{GAME_TRIAL_PRICE_INR} or unlock unlimited lifetime access for ₹{GAME_PRICE_INR} with your Gmail account. Payment confirmation within 3 minutes via UPI.
             </p>
           </div>
           {license && (
@@ -308,7 +308,7 @@ export function WebsiteSections({
             )}
           </div>
 
-          {/* Full Game Lifetime (Rs 573) */}
+          {/* Full Game Lifetime (Rs 791) */}
           <div className="bg-[#151D28] border border-[#E85D2A]/60 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">
@@ -359,7 +359,7 @@ export function WebsiteSections({
                 {myPendingOrder.edition === 'trial' ? '1-Hour Trial' : 'Full Game'} (₹{myPendingOrder.amountInr}) · Order {myPendingOrder.orderCode} · UTR {myPendingOrder.utr}
               </div>
               <p className="text-xs text-[#9AA7B8]">
-                Once the store owner verifies your UTR in their UPI app, your Gmail account unlocks immediately.
+                <span className="text-[#E5A93B] font-medium">Payment confirmation within 3 minutes:</span> Once the store owner verifies your UTR in their UPI app, your Gmail account unlocks immediately.
               </p>
             </div>
             <button
