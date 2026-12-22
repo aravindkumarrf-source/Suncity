@@ -160,7 +160,10 @@ function MainApp() {
   const [authError, setAuthError] = useState('');
 
   // Purchase modal state
-  const [purchaseOpen, setPurchaseOpen] = useState(false);
+  const [purchaseOpen, setPurchaseOpen] = useState(() => {
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    return p === '/checkout' || p === '/buy';
+  });
   const [purchasePlan, setPurchasePlan] = useState<LicenseEdition>('trial');
   const [purchaseBusy, setPurchaseBusy] = useState(false);
   const [purchaseError, setPurchaseError] = useState('');
@@ -179,8 +182,13 @@ function MainApp() {
       const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
       if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
         setLegalPage(p.slice(1) as LegalPageKey);
+        setPurchaseOpen(false);
+      } else if (p === '/checkout' || p === '/buy') {
+        setLegalPage(null);
+        setPurchaseOpen(true);
       } else {
         setLegalPage(null);
+        setPurchaseOpen(false);
       }
     };
     window.addEventListener('popstate', onPopState);
@@ -1061,7 +1069,13 @@ function MainApp() {
         myOrders={myOrders}
         purchaseBusy={purchaseBusy}
         purchaseError={purchaseError}
-        onClose={() => setPurchaseOpen(false)}
+        onClose={() => {
+          setPurchaseOpen(false);
+          const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+          if (p === '/checkout' || p === '/buy') {
+            window.history.pushState({}, '', '/');
+          }
+        }}
         onSignIn={handleSignIn}
         onSubmitUpiPayment={handleSubmitUpiPayment}
         onRefreshStatus={() => void handleRefreshAccessStatus()}
