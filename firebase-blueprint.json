@@ -196,7 +196,7 @@
     },
     "GameLicense": {
       "title": "Game License",
-      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 1-hour trial (Rs 59) or full game (Rs 573) of Sunline City.",
+      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 1-hour trial (Rs 137) or full game (Rs 573) of Sunline City.",
       "type": "object",
       "properties": {
         "uid": {
@@ -219,7 +219,7 @@
         },
         "priceInr": {
           "type": "number",
-          "description": "Game price in Indian Rupees (59 for trial, 573 for full)."
+          "description": "Game price in Indian Rupees (137 for trial, 573 for full)."
         },
         "durationSec": {
           "type": "number",
@@ -304,7 +304,7 @@
     },
     "SaleOrder": {
       "title": "Sale Order",
-      "description": "Rs 59 trial or Rs 573 full-game manual UPI payment submission and verification ledger.",
+      "description": "Rs 137 trial or Rs 573 full-game manual UPI payment submission and verification ledger.",
       "type": "object",
       "properties": {
         "orderCode": {
@@ -340,7 +340,7 @@
         },
         "amountInr": {
           "type": "number",
-          "description": "Order total in INR (59 for trial, 573 for full)."
+          "description": "Order total in INR (137 for trial, 573 for full)."
         },
         "currency": {
           "type": "string",
