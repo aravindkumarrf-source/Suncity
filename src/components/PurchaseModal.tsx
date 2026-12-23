@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Crown,
   ExternalLink,
   Mail,
   Play,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { generateOrderCode } from '../firebase';
 import {
+  formatPassRemaining,
   FULL_GAME_PERKS,
   GAME_PRICE_INR,
   GAME_TRIAL_PRICE_INR,
@@ -27,12 +29,6 @@ import {
   type StoreUpiConfig,
 } from '../game/types';
 import type { LegalPageKey } from './LegalModal';
-
-function formatTimer(sec: number): string {
-  const m = Math.floor(Math.max(0, sec) / 60);
-  const s = Math.max(0, sec) % 60;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
 
 function buildUpiLink(config: StoreUpiConfig, amountInr: number, orderCode: string): string {
   const params = new URLSearchParams({
@@ -95,13 +91,15 @@ export function PurchaseModal({
 
   useEffect(() => {
     if (open) {
-      setSelected(license?.edition === 'trial' ? 'full' : initialPlan);
+      const isActiveMonthly =
+        license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0;
+      setSelected(isActiveMonthly ? 'full' : initialPlan);
       setOrderCode(generateOrderCode());
       setUtr('');
       setLocalError('');
       setCopiedField(null);
     }
-  }, [open, initialPlan, license?.edition]);
+  }, [open, initialPlan, license?.edition, trialRemainingSec]);
 
   const isTrialOwned = license?.edition === 'trial';
   const isTrialExpired = isTrialOwned && (trialRemainingSec === null || trialRemainingSec <= 0);
@@ -184,19 +182,19 @@ export function PurchaseModal({
             {isFullOwned
               ? 'Founding Owner Verified'
               : isTrialExpired
-              ? 'Test Drive Complete'
+              ? 'Monthly Subscription Expired'
               : isTrialOwned
-              ? 'Private Test Drive Active'
-              : 'Claim Your Membership'}
+              ? 'Monthly Subscription Active'
+              : 'Choose Your Membership'}
           </h2>
           <p className="text-sm text-[#9AA7B8] mt-1">
             {isFullOwned
               ? 'Your Gmail account holds lifetime Founders Edition ownership.'
               : isTrialExpired
-              ? `Your ₹${GAME_TRIAL_PRICE_INR} test drive is complete. Claim Founders Edition (₹${GAME_PRICE_INR}) for lifetime ownership.`
+              ? `Your monthly pass has ended. Renew for ₹${GAME_TRIAL_PRICE_INR}/month or claim Founders Edition (₹${GAME_PRICE_INR}) for lifetime ownership.`
               : isTrialOwned
-              ? `${formatTimer(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR} test drive. Upgrade anytime to Founders Edition.`
-              : `Private Test Drive (₹${GAME_TRIAL_PRICE_INR}) or Founders Edition Lifetime Ownership (₹${GAME_PRICE_INR}) via UPI.`}
+              ? `${formatPassRemaining(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR}/month subscription. Upgrade anytime to Founders Edition.`
+              : `Monthly Subscription (₹${GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Ownership (₹${GAME_PRICE_INR}) via UPI.`}
           </p>
         </div>
 
@@ -249,10 +247,10 @@ export function PurchaseModal({
               >
                 {isTrialOwned && <Clock className="w-4 h-4" />}
                 {isFullOwned
-                  ? 'Active · Full Game (Lifetime)'
+                  ? 'Active · Founders Edition (Lifetime)'
                   : isTrialExpired
-                  ? 'Expired · 1-Hour Trial Pass'
-                  : `Active · 1-Hour Trial (${formatTimer(trialRemainingSec ?? 0)} left)`}
+                  ? 'Expired · Monthly Subscription'
+                  : `Active · Monthly Plan (${formatPassRemaining(trialRemainingSec ?? 0)} left)`}
               </span>
               <span className="font-mono-num text-xs text-[#9AA7B8]">{license.orderCode}</span>
             </div>
@@ -271,7 +269,7 @@ export function PurchaseModal({
               <div>
                 <div className="text-xs text-[#E5A93B] font-semibold">Pending Owner Verification</div>
                 <div className="text-sm font-semibold text-[#F1F5F9] mt-0.5">
-                  {pendingOrder.edition === 'trial' ? '1-Hour Trial' : 'Full Game'} · ₹{pendingOrder.amountInr}
+                  {pendingOrder.edition === 'trial' ? 'Monthly Subscription' : 'Founders Edition'} · ₹{pendingOrder.amountInr}
                 </div>
               </div>
               <button
@@ -307,10 +305,10 @@ export function PurchaseModal({
           <>
             <div className="space-y-3">
               <div className="text-xs text-[#9AA7B8]">
-                {isTrialOwned ? 'Step 2 · Upgrade Plan' : 'Step 2 · Choose Plan'}
+                {isTrialOwned && !isTrialExpired ? 'Step 2 · Upgrade Plan' : 'Step 2 · Choose Plan'}
               </div>
               <div className="grid sm:grid-cols-2 gap-3">
-                {!isTrialOwned && (
+                {(!isTrialOwned || isTrialExpired) && (
                   <button
                     type="button"
                     onClick={() => setSelected('trial')}
@@ -321,19 +319,21 @@ export function PurchaseModal({
                     }`}
                   >
                     <div className="flex items-baseline justify-between gap-2">
-                      <span className="font-display text-xl font-bold text-[#F1F5F9]">Test Drive</span>
-                      <span className="font-mono-num text-base font-semibold text-[#F1F5F9]">
-                        ₹{GAME_TRIAL_PRICE_INR}
+                      <span className="font-display text-xl font-bold text-[#F1F5F9]">Monthly Subscription</span>
+                      <span className="font-mono-num text-base font-semibold text-[#F1F5F9] shrink-0">
+                        ₹{GAME_TRIAL_PRICE_INR}<span className="text-[11px] font-normal text-[#9AA7B8]">/mo</span>
                       </span>
                     </div>
-                    <p className="text-xs text-[#9AA7B8] mt-1">60-minute private session</p>
+                    <p className="text-xs text-[#9AA7B8] mt-1">
+                      {isTrialExpired ? 'Renew for 30 days full access' : '30 days multiplayer open world access'}
+                    </p>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setSelected('full')}
                   className={`text-left rounded-md p-4 border transition-colors ${
-                    isTrialOwned ? 'sm:col-span-2' : ''
+                    isTrialOwned && !isTrialExpired ? 'sm:col-span-2' : ''
                   } ${
                     selected === 'full'
                       ? 'bg-[#171A21] border-[#D4AF37]'
@@ -466,7 +466,7 @@ export function PurchaseModal({
             <ShieldCheck className="w-4 h-4 text-[#9AA7B8] shrink-0 mt-0.5" />
             <div className="space-y-1.5">
               <p>
-                Zero-fee direct UPI transfer — one-time payment with no auto-renewal. <span className="text-[#F1F5F9] font-medium">Payment confirmation within 3 minutes</span> after you submit your UTR.
+                Zero-fee direct UPI transfer — {selected === 'trial' ? '30-day manual renewal with no auto-debit.' : 'one-time lifetime payment with no auto-renewal.'} <span className="text-[#F1F5F9] font-medium">Payment confirmation within 3 minutes</span> after you submit your UTR.
               </p>
               {onOpenLegal && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px]">
@@ -535,7 +535,7 @@ export function PurchaseModal({
                 className="px-5 py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
               >
                 <Play className="w-4 h-4 fill-current" />
-                Continue Trial
+                Continue Playing
               </button>
             )
           ) : (
@@ -547,18 +547,31 @@ export function PurchaseModal({
                   className="px-4 py-2.5 bg-[#18212D] hover:bg-[#243245] border border-white/15 text-[#F1F5F9] text-xs font-semibold rounded-md flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5 fill-current" />
-                  Continue Trial
+                  Continue Playing
                 </button>
               )}
               <button
                 type="button"
                 disabled={!isSignedIn || !hasPaymentMethod || purchaseBusy}
                 onClick={() => void handleSubmit()}
-                className="px-6 py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] disabled:bg-white/10 disabled:text-[#64748B] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:cursor-not-allowed"
+                className={`group relative overflow-hidden px-6 py-2.5 text-sm font-semibold rounded-md flex items-center gap-2 transition-all duration-300 whitespace-nowrap disabled:cursor-not-allowed disabled:bg-none disabled:bg-white/10 disabled:text-[#64748B] disabled:border-transparent disabled:shadow-none ${
+                  selected === 'full'
+                    ? 'bg-gradient-to-b from-[#F6E2A2] via-[#D9B146] to-[#A67C1E] text-[#120D02] border border-[#FCEEC1]/80 font-extrabold tracking-wide hover:brightness-110 shadow-[inset_0_1px_0_rgba(255,250,224,0.85),inset_0_-1px_0_rgba(102,68,8,0.45),0_10px_24px_-6px_rgba(212,175,55,0.5)]'
+                    : 'bg-[#E85D2A] hover:bg-[#F26E3C] text-white'
+                }`}
               >
-                {purchaseBusy
-                  ? 'Submitting...'
-                  : `Submit ₹${priceInr} Payment Proof`}
+                {selected === 'full' && !purchaseBusy && isSignedIn && hasPaymentMethod && (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[320%]"
+                  />
+                )}
+                {selected === 'full' && <Crown className="w-4 h-4 relative z-10 stroke-[2.2]" />}
+                <span className="relative z-10">
+                  {purchaseBusy
+                    ? 'Submitting...'
+                    : `Submit ₹${priceInr} Payment Proof`}
+                </span>
               </button>
             </div>
           )}

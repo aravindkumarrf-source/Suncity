@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Gamepad2, Keyboard, Lock, LogOut, Play } from 'lucide-react';
+import { Crown, Gamepad2, Keyboard, Lock, LogOut, Play } from 'lucide-react';
 import {
   approveUpiOrder,
   auth,
@@ -24,6 +24,7 @@ import { SunlineEngine, type FeedItem } from './game/engine';
 import { LegalModal, type LegalPageKey } from './components/LegalModal';
 import {
   DEFAULT_UPI_CONFIG,
+  formatPassRemaining,
   GAME_PRICE_INR,
   GAME_TASKS,
   GAME_TRIAL_PRICE_INR,
@@ -383,7 +384,7 @@ function MainApp() {
     return unsub;
   }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadSessions, loadUpiConfig]);
 
-  // Live 1-hour trial countdown anchored to server purchasedAt timestamp
+  // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
   useEffect(() => {
     if (!license || license.edition !== 'trial' || !license.expiresAtMs) {
       setTrialRemainingSec(null);
@@ -887,24 +888,30 @@ function MainApp() {
             <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F14] via-transparent to-[#0B0F14]/35" />
 
             <div className="relative max-w-6xl mx-auto px-6 py-20 w-full">
-              <div className="max-w-xl space-y-6">
-                <div className="text-xs font-medium text-[#E5A93B] flex items-center gap-2">
-                  <span>Open-world multiplayer</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">{hud.onlineCount} online now</span>
-                  <span aria-hidden="true">·</span>
-                  <span>Keyboard &amp; Joystick</span>
+              <div className="max-w-2xl space-y-6">
+                <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 border-l-2 border-[#E85D2A] pl-3.5 py-0.5">
+                  <span className="font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.14em] text-[#F3DF9A]">
+                    Multiplayer Open World
+                  </span>
+                  <span aria-hidden="true" className="text-white/30">·</span>
+                  <span className="text-xs sm:text-sm font-semibold text-[#34D399] tabular-nums">
+                    {hud.onlineCount} online now
+                  </span>
+                  <span aria-hidden="true" className="text-white/30 hidden sm:inline">·</span>
+                  <span className="text-xs sm:text-sm font-medium text-[#CBD5E1] hidden sm:inline">
+                    Live Browser Lobby
+                  </span>
                 </div>
 
                 <h1
                   className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[0.98]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Run the Coastline in Sunline City
+                  Live <span className="text-[#F3DF9A]">Multiplayer Open World</span> in Your Browser
                 </h1>
 
-                <p className="text-base sm:text-lg text-[#CBD5E1] leading-relaxed max-w-lg">
-                  Steal custom coupes, pull off vault drops across four coastal districts, outrun five-star police chases, and cruise live with other players right in your browser.
+                <p className="text-base sm:text-lg text-[#CBD5E1] leading-relaxed max-w-xl">
+                  Cruise a four-district coastal city with real players in real time. Steal custom coupes, pull off vault heists, outrun five-star police chases, and play with keyboard, USB controller, or touch joystick.
                 </p>
 
                 {authError && (
@@ -925,38 +932,57 @@ function MainApp() {
                     </button>
                   ) : (
                     <>
-                      <button
-                        type="button"
-                        disabled={licenseLoading}
-                        onClick={() => handleOpenPurchase(license?.edition === 'trial' ? 'full' : 'trial')}
-                        className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-70"
-                      >
-                        <Lock className="w-4 h-4" />
-                        {licenseLoading
-                          ? 'Checking license...'
-                          : license?.edition === 'trial'
-                          ? `Upgrade Full Game (₹${GAME_PRICE_INR})`
-                          : `1-Hr Trial (₹${GAME_TRIAL_PRICE_INR})`}
-                      </button>
+                      {license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0 ? (
+                        <button
+                          type="button"
+                          disabled={licenseLoading}
+                          onClick={() => handleOpenPurchase('full')}
+                          className="group relative overflow-hidden px-6 py-3 bg-gradient-to-b from-[#F6E2A2] via-[#D9B146] to-[#A67C1E] text-[#120D02] border border-[#FCEEC1]/80 text-sm font-extrabold tracking-wide rounded-md flex items-center gap-2 transition-all duration-300 hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-[inset_0_1px_0_rgba(255,250,224,0.85),inset_0_-1px_0_rgba(102,68,8,0.45),0_10px_28px_-6px_rgba(212,175,55,0.55)] whitespace-nowrap disabled:opacity-70"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[320%]"
+                          />
+                          <Crown className="w-4 h-4 relative z-10 stroke-[2.2]" />
+                          <span className="relative z-10">Founders Edition</span>
+                          <span className="relative z-10 font-mono-num font-bold pl-2 border-l border-[#120D02]/25">
+                            ₹{GAME_PRICE_INR}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={licenseLoading}
+                          onClick={() => handleOpenPurchase('trial')}
+                          className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-70"
+                        >
+                          <Lock className="w-4 h-4" />
+                          {licenseLoading
+                            ? 'Checking license...'
+                            : license?.edition === 'trial'
+                            ? `Renew Monthly Subscription (₹${GAME_TRIAL_PRICE_INR}/mo)`
+                            : `Monthly Subscription (₹${GAME_TRIAL_PRICE_INR}/mo)`}
+                        </button>
+                      )}
                       {!license && (
                         <button
                           type="button"
                           onClick={() => handleOpenPurchase('full')}
-                          className="px-5 py-3 bg-[#121821]/85 hover:bg-[#18212D] border border-white/20 text-[#F1F5F9] text-sm font-medium rounded-md transition-colors whitespace-nowrap"
+                          className="group relative overflow-hidden px-6 py-3 bg-gradient-to-b from-[#F6E2A2] via-[#D9B146] to-[#A67C1E] text-[#120D02] border border-[#FCEEC1]/80 text-sm font-extrabold tracking-wide rounded-md flex items-center gap-2 transition-all duration-300 hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-[inset_0_1px_0_rgba(255,250,224,0.85),inset_0_-1px_0_rgba(102,68,8,0.45),0_10px_28px_-6px_rgba(212,175,55,0.55)] whitespace-nowrap"
                         >
-                          Full Game (₹{GAME_PRICE_INR})
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[320%]"
+                          />
+                          <Crown className="w-4 h-4 relative z-10 stroke-[2.2]" />
+                          <span className="relative z-10">Founders Edition</span>
+                          <span className="relative z-10 font-mono-num font-bold pl-2 border-l border-[#120D02]/25">
+                            ₹{GAME_PRICE_INR}
+                          </span>
                         </button>
                       )}
                     </>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleLaunchGame(true)}
-                    className="px-5 py-3 bg-[#121821]/85 hover:bg-[#18212D] border border-white/20 text-[#F1F5F9] text-sm font-medium rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
-                  >
-                    <Gamepad2 className="w-4 h-4 text-[#E5A93B]" />
-                    Joystick
-                  </button>
                 </div>
 
                 {/* Quick input indicator strip */}
@@ -981,18 +1007,24 @@ function MainApp() {
                 <div className="text-xs text-[#9AA7B8]">Game License</div>
                 <button
                   type="button"
-                  onClick={() => handleOpenPurchase(license?.edition === 'trial' ? 'full' : 'trial')}
+                  onClick={() =>
+                    handleOpenPurchase(
+                      license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
+                        ? 'full'
+                        : 'trial'
+                    )
+                  }
                   className={`text-base font-semibold mt-0.5 text-left hover:underline tabular-nums ${
                     hasValidPlayAccess ? 'text-[#34D399]' : 'text-[#E5A93B]'
                   }`}
                 >
                   {license?.edition === 'full'
-                    ? 'Full Game Active'
+                    ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
-                    ? `Trial · ${Math.floor(trialRemainingSec / 60)}:${String(trialRemainingSec % 60).padStart(2, '0')} left`
+                    ? `Monthly Subscription · ${formatPassRemaining(trialRemainingSec)} left`
                     : license?.edition === 'trial'
-                    ? 'Trial Expired'
-                    : `₹${GAME_TRIAL_PRICE_INR} Trial / ₹${GAME_PRICE_INR}`}
+                    ? 'Monthly Subscription Expired'
+                    : `₹${GAME_TRIAL_PRICE_INR} / Month · ₹${GAME_PRICE_INR} Lifetime`}
                 </button>
               </div>
               <div>

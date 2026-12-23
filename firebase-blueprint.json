@@ -196,7 +196,7 @@
     },
     "GameLicense": {
       "title": "Game License",
-      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 1-hour trial (Rs 37) or full game (Rs 791) of Sunline City.",
+      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 30-day monthly subscription (Rs 73) or Founders Edition lifetime pass (Rs 791) of Sunline City.",
       "type": "object",
       "properties": {
         "uid": {
@@ -214,16 +214,16 @@
         },
         "edition": {
           "type": "string",
-          "description": "Purchased game edition (1-hour trial or full lifetime).",
+          "description": "Purchased game edition (30-day monthly subscription or full lifetime).",
           "enum": ["trial", "full"]
         },
         "priceInr": {
           "type": "number",
-          "description": "Game price in Indian Rupees (37 for trial, 791 for full)."
+          "description": "Game price in Indian Rupees (73 for monthly subscription, 791 for full)."
         },
         "durationSec": {
           "type": "number",
-          "description": "Playtime duration in seconds (3600 for 1-hour trial, 0 for unlimited full access)."
+          "description": "Playtime duration in seconds (2592000 for 30-day monthly subscription, 0 for unlimited full access)."
         },
         "currency": {
           "type": "string",
@@ -250,7 +250,7 @@
         "purchasedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of approval/activation (anchors 1-hour trial expiry)."
+          "description": "Server timestamp of approval/activation (anchors 30-day monthly expiry)."
         }
       },
       "required": [
@@ -304,7 +304,7 @@
     },
     "SaleOrder": {
       "title": "Sale Order",
-      "description": "Rs 37 trial or Rs 791 full-game manual UPI payment submission and verification ledger.",
+      "description": "Rs 73 monthly subscription or Rs 791 full-game manual UPI payment submission and verification ledger.",
       "type": "object",
       "properties": {
         "orderCode": {
@@ -335,12 +335,12 @@
         },
         "edition": {
           "type": "string",
-          "description": "Requested plan (trial or full).",
+          "description": "Requested plan (trial = monthly subscription, or full = lifetime).",
           "enum": ["trial", "full"]
         },
         "amountInr": {
           "type": "number",
-          "description": "Order total in INR (37 for trial, 791 for full)."
+          "description": "Order total in INR (73 for monthly subscription, 791 for full)."
         },
         "currency": {
           "type": "string",

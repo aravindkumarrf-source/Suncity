@@ -130,15 +130,32 @@ export interface PlayerProfile {
 
 export type LicenseEdition = 'trial' | 'full';
 
-export const GAME_TRIAL_PRICE_INR = 37;
-export const GAME_TRIAL_DURATION_SEC = 3600; // 1 hour
+export const GAME_TRIAL_PRICE_INR = 73;
+export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription)
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 
+export function formatPassRemaining(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  if (safe >= 86400) {
+    const d = Math.floor(safe / 86400);
+    const h = Math.floor((safe % 86400) / 3600);
+    return `${d}d ${h}h`;
+  }
+  if (safe >= 3600) {
+    const h = Math.floor(safe / 3600);
+    const m = Math.floor((safe % 3600) / 60);
+    return `${h}h ${m}m`;
+  }
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 export const TRIAL_PERKS: string[] = [
-  '60-minute private test drive across Sunline City',
-  'Live multiplayer lobby with keyboard & joystick controls',
-  'Upgrade to Founders Edition anytime and keep your garage',
+  '30 days of full online access across Sunline City',
+  'Live multiplayer lobby with keyboard, USB & touch controls',
+  'Manual monthly renewal via UPI — no auto-debit, upgrade anytime',
 ];
 
 export const FULL_GAME_PERKS: string[] = [
@@ -187,7 +204,7 @@ export interface GameLicense {
   email: string;
   edition: LicenseEdition;
   priceInr: number;
-  durationSec: number; // 3600 for trial, 0 for lifetime
+  durationSec: number; // 2592000 (30 days) for monthly subscription, 0 for lifetime
   currency: 'INR';
   orderCode: string;
   status: 'active';

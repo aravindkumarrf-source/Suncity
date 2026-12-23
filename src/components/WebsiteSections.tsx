@@ -6,12 +6,15 @@ import {
   Gamepad2,
   Keyboard,
   Lock,
+  Map,
   RefreshCw,
   Smartphone,
   Upload,
+  Users,
   X,
 } from 'lucide-react';
 import {
+  formatPassRemaining,
   FULL_GAME_PERKS,
   GAME_PRICE_INR,
   GAME_TASKS,
@@ -228,24 +231,23 @@ export function WebsiteSections({
   const isTrialOwned = license?.edition === 'trial';
   const isTrialActive = isTrialOwned && trialRemainingSec !== null && trialRemainingSec > 0;
   const isFullOwned = license?.edition === 'full';
-  const formatTrial = (sec: number) =>
-    `${Math.floor(Math.max(0, sec) / 60)}:${String(Math.max(0, sec) % 60).padStart(2, '0')}`;
+  const formatTrial = formatPassRemaining;
 
   return (
     <div className="bg-[#0B0F14] text-[#F1F5F9]">
-      {/* Section 0: Private Test Drive (Rs 37) or Founders Edition (Rs 791) */}
+      {/* Section 0: Monthly Subscription (Rs 73/mo) or Founders Edition (Rs 791) */}
       <section id="buy" className="max-w-6xl mx-auto px-6 py-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
             <div className="inline-flex items-center gap-1.5 text-xs font-mono-num uppercase tracking-wider text-[#D4AF37] mb-2">
               <Crown className="w-3.5 h-3.5" />
-              Sunline City Founders Club
+              Sunline City Membership
             </div>
             <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              Claim Lifetime Ownership
+              Play the <span className="text-[#F3DF9A]">Multiplayer Open World</span>
             </h2>
-            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
-              Take a 1-hour private test drive for ₹{GAME_TRIAL_PRICE_INR}, or join the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} with your Black &amp; Gold membership card and exclusive finishes. Concierge confirmation within 3 minutes via UPI.
+            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
+              Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} one-time lifetime ownership. Confirmation within 3 minutes via UPI.
             </p>
           </div>
           {license && (
@@ -259,8 +261,8 @@ export function WebsiteSections({
                 {isFullOwned
                   ? `Founding Owner · ${license.orderCode}`
                   : isTrialActive
-                  ? `Test Drive · ${formatTrial(trialRemainingSec ?? 0)} left`
-                  : 'Test Drive Complete'}
+                  ? `Monthly · ${formatTrial(trialRemainingSec ?? 0)} left`
+                  : 'Monthly Expired'}
               </div>
             </div>
           )}
@@ -275,18 +277,59 @@ export function WebsiteSections({
           </div>
         )}
 
+        {/* Eye-catching Multiplayer Open World Highlights */}
+        <div className="grid sm:grid-cols-3 gap-px bg-white/10 border border-white/10 rounded-lg overflow-hidden mb-8">
+          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
+            <Users className="w-5 h-5 text-[#E85D2A] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
+                Live Multiplayer
+              </div>
+              <p className="text-xs text-[#9AA7B8] mt-1">
+                Meet and race real drivers together in one shared city lobby.
+              </p>
+            </div>
+          </div>
+          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
+            <Map className="w-5 h-5 text-[#E5A93B] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
+                4-District Open World
+              </div>
+              <p className="text-xs text-[#9AA7B8] mt-1">
+                Roam Oceanfront, Downtown, Palm Park &amp; Harbor freely.
+              </p>
+            </div>
+          </div>
+          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
+            <Gamepad2 className="w-5 h-5 text-[#34D399] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
+                Play Anywhere
+              </div>
+              <p className="text-xs text-[#9AA7B8] mt-1">
+                Keyboard, USB/Bluetooth controller &amp; touch joystick ready.
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="grid md:grid-cols-2 gap-6 items-stretch">
-          {/* 1-Hour Private Test Drive (Rs 37) */}
+          {/* Monthly Subscription (Rs 73/mo) */}
           <div className="bg-[#121821] border border-white/10 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">
                 <div>
-                  <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#9AA7B8]">1-Hour Trial</div>
-                  <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">Private Test Drive</h3>
+                  <div className="text-[11px] font-mono-num uppercase tracking-wider text-[#E5A93B]">
+                    30-Day Subscription
+                  </div>
+                  <h3 className="font-display text-3xl font-bold text-[#F1F5F9]">Monthly Subscription</h3>
                 </div>
                 <div className="text-right shrink-0">
-                  <span className="font-mono-num text-3xl font-semibold text-[#F1F5F9]">₹{GAME_TRIAL_PRICE_INR}</span>
-                  <div className="text-[11px] text-[#9AA7B8]">60 minutes</div>
+                  <span className="font-mono-num text-3xl font-semibold text-[#F1F5F9]">
+                    ₹{GAME_TRIAL_PRICE_INR}<span className="text-base font-normal text-[#9AA7B8]">/month</span>
+                  </span>
+                  <div className="text-[11px] text-[#9AA7B8]">Full 30-day access</div>
                 </div>
               </div>
               <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
@@ -309,19 +352,23 @@ export function WebsiteSections({
                 onClick={() => onLaunchGame(false)}
                 className="w-full py-3 bg-[#34D399]/15 border border-[#34D399]/40 text-[#34D399] text-sm font-semibold rounded-md transition-colors whitespace-nowrap tabular-nums"
               >
-                Resume Test Drive ({formatTrial(trialRemainingSec ?? 0)} left)
+                Play Now ({formatTrial(trialRemainingSec ?? 0)} left)
               </button>
             ) : isTrialOwned ? (
-              <div className="w-full py-3 text-center text-xs font-medium text-[#E85D2A] border border-[#E85D2A]/40 rounded-md">
-                Private Test Drive Used
-              </div>
+              <button
+                type="button"
+                onClick={() => onOpenPurchase('trial')}
+                className="w-full py-3 bg-[#F1F5F9] hover:bg-white text-[#0B0F14] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+              >
+                Renew Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month)
+              </button>
             ) : (
               <button
                 type="button"
                 onClick={() => onOpenPurchase('trial')}
                 className="w-full py-3 bg-[#F1F5F9] hover:bg-white text-[#0B0F14] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
               >
-                Book 1-Hour Test Drive (₹{GAME_TRIAL_PRICE_INR})
+                Start Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month)
               </button>
             )}
           </div>
@@ -356,19 +403,26 @@ export function WebsiteSections({
               <button
                 type="button"
                 onClick={() => onLaunchGame(false)}
-                className="w-full py-3 bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[#F3DF9A] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
+                className="group relative overflow-hidden w-full py-3.5 bg-gradient-to-b from-[#231E12] to-[#14110A] border border-[#D4AF37]/65 text-[#F6E2A2] text-sm font-bold tracking-wide rounded-md flex items-center justify-center gap-2 transition-all duration-300 hover:border-[#F6E2A2] shadow-[inset_0_1px_0_rgba(246,226,162,0.28),0_8px_24px_-8px_rgba(212,175,55,0.4)] whitespace-nowrap"
               >
+                <Crown className="w-4 h-4 text-[#D4AF37]" />
                 Founding Owner — Enter City
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => onOpenPurchase('full')}
-                className="w-full py-3 bg-gradient-to-r from-[#D4AF37] to-[#E5A93B] hover:from-[#E5C14F] hover:to-[#F3DF9A] text-[#0B0F14] text-sm font-bold rounded-md transition-colors whitespace-nowrap"
+                className="group relative overflow-hidden w-full py-3.5 px-5 bg-gradient-to-b from-[#F6E2A2] via-[#D9B146] to-[#A67C1E] text-[#120D02] border border-[#FCEEC1]/80 text-sm font-extrabold tracking-wide rounded-md flex items-center justify-center gap-2.5 transition-all duration-300 hover:brightness-110 hover:-translate-y-0.5 active:translate-y-0 shadow-[inset_0_1px_0_rgba(255,250,224,0.85),inset_0_-1px_0_rgba(102,68,8,0.45),0_12px_32px_-6px_rgba(212,175,55,0.58)] whitespace-nowrap"
               >
-                {isTrialOwned
-                  ? `Claim Founders Edition (₹${GAME_PRICE_INR})`
-                  : `Claim Founders Edition (₹${GAME_PRICE_INR})`}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/45 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-[320%]"
+                />
+                <Crown className="w-4 h-4 relative z-10 stroke-[2.2]" />
+                <span className="relative z-10">Claim Founders Edition</span>
+                <span className="relative z-10 font-mono-num font-bold pl-2.5 border-l border-[#120D02]/25">
+                  ₹{GAME_PRICE_INR}
+                </span>
               </button>
             )}
           </div>
@@ -382,7 +436,7 @@ export function WebsiteSections({
                 UPI Payment Pending Owner Approval
               </div>
               <div className="text-sm font-medium text-[#F1F5F9] tabular-nums">
-                {myPendingOrder.edition === 'trial' ? '1-Hour Trial' : 'Full Game'} (₹{myPendingOrder.amountInr}) · Order {myPendingOrder.orderCode} · UTR {myPendingOrder.utr}
+                {myPendingOrder.edition === 'trial' ? 'Monthly Subscription' : 'Founders Edition'} (₹{myPendingOrder.amountInr}) · Order {myPendingOrder.orderCode} · UTR {myPendingOrder.utr}
               </div>
               <p className="text-xs text-[#9AA7B8]">
                 <span className="text-[#E5A93B] font-medium">Payment confirmation within 3 minutes:</span> Once the store owner verifies your UTR in their UPI app, your Gmail account unlocks immediately.
@@ -583,7 +637,7 @@ export function WebsiteSections({
                           <td className="py-3 pr-4">
                             <div className="font-mono-num text-xs text-[#F1F5F9]">{o.orderCode}</div>
                             <div className="text-[11px] text-[#9AA7B8]">
-                              {o.edition === 'trial' ? '1-Hr Trial' : 'Full Game'}
+                              {o.edition === 'trial' ? 'Monthly Plan' : 'Founders Edition'}
                             </div>
                           </td>
                           <td className="py-3 pr-4 text-xs text-[#CBD5E1]">{o.buyerEmail}</td>

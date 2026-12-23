@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 import type { FeedItem } from '../game/engine';
-import { GAME_TASKS, type GameHudSnapshot, type TimeOfDay } from '../game/types';
+import { formatPassRemaining, GAME_TASKS, type GameHudSnapshot, type TimeOfDay } from '../game/types';
 
 interface GameHudProps {
   hud: GameHudSnapshot;
@@ -94,10 +94,10 @@ export function GameHud({
                 <span aria-hidden="true">·</span>
                 <span
                   className={`font-mono-num ${
-                    trialRemainingSec <= 300 ? 'text-[#FCA5A5]' : 'text-[#E5A93B]'
+                    trialRemainingSec <= 86400 ? 'text-[#FCA5A5]' : 'text-[#E5A93B]'
                   }`}
                 >
-                  Trial {Math.floor(trialRemainingSec / 60)}:{String(trialRemainingSec % 60).padStart(2, '0')}
+                  Monthly {formatPassRemaining(trialRemainingSec)} left
                 </span>
               </>
             )}

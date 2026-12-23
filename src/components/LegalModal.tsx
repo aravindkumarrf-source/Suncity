@@ -132,9 +132,9 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
               <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#F1F5F9]">Game Access Passes &amp; Pricing</h4>
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
-                  <li><strong className="text-[#CBD5E1]">1-Hour Trial Pass (₹{GAME_TRIAL_PRICE_INR}):</strong> One-time payment granting 60 minutes of full online play once verified.</li>
-                  <li><strong className="text-[#CBD5E1]">Full Game Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting unlimited online play across supported browsers and devices signed into your Google account.</li>
-                  <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID — payment confirmation within 3 minutes (no automatic recurring charges or hidden fees).</li>
+                  <li><strong className="text-[#CBD5E1]">Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month):</strong> Grants 30 days of full online play once verified. Paid manually via UPI each month — no auto-debit or automatic recurring charges.</li>
+                  <li><strong className="text-[#CBD5E1]">Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting unlimited online play across supported browsers and devices signed into your Google account.</li>
+                  <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID — payment confirmation within 3 minutes (no hidden fees).</li>
                 </ul>
               </div>
               <div className="space-y-1.5">
@@ -159,14 +159,14 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <p className="text-xs text-[#9AA7B8] mt-0.5">Last updated: December 2026</p>
               </div>
               <p>
-                All Sunline City passes are one-time digital access purchases with no auto-renewal or subscription billing, so there is nothing to cancel on an ongoing basis.
+                All Sunline City passes are paid manually via UPI with no auto-renewal or automatic billing — if you choose the monthly plan, it simply expires after 30 days unless you renew it yourself.
               </p>
               <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#F1F5F9]">When Refunds Are Issued</h4>
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
                   <li><strong className="text-[#CBD5E1]">Duplicate or accidental payment:</strong> If you accidentally paid twice for the same pass, the extra amount will be refunded in full via UPI within 3–5 business days.</li>
                   <li><strong className="text-[#CBD5E1]">Unactivated or rejected order:</strong> If a verified payment cannot be activated on your account, we will either activate the pass manually or issue a full refund to the originating UPI handle.</li>
-                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a 1-Hour Trial Pass (₹{GAME_TRIAL_PRICE_INR}) or Full Game Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve.</li>
+                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve.</li>
                 </ul>
               </div>
               <div className="space-y-1.5">
@@ -189,7 +189,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <p className="text-xs text-[#9AA7B8] mt-0.5">Independent online browser game support</p>
               </div>
               <p className="text-[#9AA7B8]">
-                Need help activating your ₹{GAME_TRIAL_PRICE_INR} trial pass or ₹{GAME_PRICE_INR} full game pass, reporting a bug, or requesting a refund or data deletion? Reach out directly by email.
+                Need help activating your ₹{GAME_TRIAL_PRICE_INR}/month subscription or ₹{GAME_PRICE_INR} Founders Edition pass, reporting a bug, or requesting a refund or data deletion? Reach out directly by email.
               </p>
 
               <div className="bg-[#0B0F14]/75 border border-white/10 rounded-md p-4 space-y-3">
