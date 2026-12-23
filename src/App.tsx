@@ -981,7 +981,7 @@ function MainApp() {
               <div className="max-w-2xl space-y-6">
                 <div className="inline-flex flex-wrap items-center gap-x-3 gap-y-1.5 border-l-2 border-[#E85D2A] pl-3.5 py-0.5">
                   <span className="font-display text-base sm:text-lg font-extrabold uppercase tracking-[0.14em] text-[#F3DF9A]">
-                    Multiplayer Open World
+                    Multiplayer Open World Game
                   </span>
                   <span aria-hidden="true" className="text-white/30">·</span>
                   <span className="text-xs sm:text-sm font-semibold text-[#34D399] tabular-nums">
@@ -997,7 +997,7 @@ function MainApp() {
                   className="font-display text-5xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-white leading-[0.98]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Live <span className="text-[#F3DF9A]">Multiplayer Open World</span> in Your Browser
+                  Live <span className="text-[#F3DF9A]">Multiplayer Open World Game</span> in Your Browser
                 </h1>
 
                 <div className="max-w-xl rounded-lg bg-[#0B0F14]/78 backdrop-blur-md border border-[#D4AF37]/35 px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)]">

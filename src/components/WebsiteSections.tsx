@@ -245,7 +245,7 @@ export function WebsiteSections({
               Sunline City Membership
             </div>
             <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              Play the <span className="text-[#F3DF9A]">Multiplayer Open World</span>
+              Play the <span className="text-[#F3DF9A]">Multiplayer Open World Game</span>
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
               Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} one-time lifetime ownership. Confirmation within 3 minutes via UPI.
@@ -278,7 +278,7 @@ export function WebsiteSections({
           </div>
         )}
 
-        {/* Eye-catching Multiplayer Open World Showcase */}
+        {/* Eye-catching Multiplayer Open World Game Showcase */}
         <div className="relative rounded-xl overflow-hidden mb-10 border border-[#D4AF37]/45 bg-gradient-to-br from-[#1C212C] via-[#141821] to-[#0E1218] shadow-[0_20px_50px_-20px_rgba(232,93,42,0.32)]">
           {/* Bold Top Accent Strip */}
           <div className="h-1.5 w-full bg-gradient-to-r from-[#E85D2A] via-[#F3DF9A] to-[#34D399]" />
@@ -289,7 +289,7 @@ export function WebsiteSections({
                 Quick Guide · Read in 5 Seconds
               </div>
               <h3 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
-                What is <span className="text-[#F3DF9A]">Multiplayer Open World</span>?
+                What is <span className="text-[#F3DF9A]">Multiplayer Open World Game</span>?
               </h3>
               <p className="text-base sm:text-lg text-[#E2E8F0] leading-relaxed pt-1">
                 Play live with <strong className="text-white">real people</strong> inside <strong className="text-[#F3DF9A]">one huge free-roam city</strong> — drive anywhere, pull off heists, and outrun police chases right in your browser.
