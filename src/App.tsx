@@ -910,9 +910,19 @@ function MainApp() {
                   Live <span className="text-[#F3DF9A]">Multiplayer Open World</span> in Your Browser
                 </h1>
 
-                <p className="text-base sm:text-lg text-[#CBD5E1] leading-relaxed max-w-xl">
-                  Cruise a four-district coastal city with real players in real time. Steal custom coupes, pull off vault heists, outrun five-star police chases, and play with keyboard, USB controller, or touch joystick.
-                </p>
+                <div className="max-w-xl rounded-lg bg-[#0B0F14]/78 backdrop-blur-md border border-[#D4AF37]/35 px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.75)]">
+                  <p className="text-sm sm:text-base text-[#F1F5F9] leading-snug">
+                    <strong className="text-[#FF8A5B] uppercase tracking-wide text-xs sm:text-sm font-extrabold mr-1.5">Multiplayer:</strong>
+                    Play live with <strong className="text-white">real people</strong> in the same city — not just against bots.
+                  </p>
+                  <p className="text-sm sm:text-base text-[#F1F5F9] leading-snug">
+                    <strong className="text-[#F6E2A2] uppercase tracking-wide text-xs sm:text-sm font-extrabold mr-1.5">Open World:</strong>
+                    No fixed track — <strong className="text-white">drive anywhere</strong> across 4 districts, steal cars, pull off heists &amp; escape police chases.
+                  </p>
+                  <p className="text-xs text-[#CBD5E1] pt-1.5 border-t border-white/10">
+                    No download needed · Play with keyboard, USB controller, or touch joystick.
+                  </p>
+                </div>
 
                 {authError && (
                   <p className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/40 border border-[#EF4444]/40 px-3 py-2 rounded-md">

@@ -277,39 +277,66 @@ export function WebsiteSections({
           </div>
         )}
 
-        {/* Eye-catching Multiplayer Open World Highlights */}
-        <div className="grid sm:grid-cols-3 gap-px bg-white/10 border border-white/10 rounded-lg overflow-hidden mb-8">
-          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
-            <Users className="w-5 h-5 text-[#E85D2A] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
-                Live Multiplayer
+        {/* Eye-catching Multiplayer Open World Showcase */}
+        <div className="relative rounded-xl overflow-hidden mb-10 border border-[#D4AF37]/45 bg-gradient-to-br from-[#1C212C] via-[#141821] to-[#0E1218] shadow-[0_20px_50px_-20px_rgba(232,93,42,0.32)]">
+          {/* Bold Top Accent Strip */}
+          <div className="h-1.5 w-full bg-gradient-to-r from-[#E85D2A] via-[#F3DF9A] to-[#34D399]" />
+
+          <div className="p-6 sm:p-8 space-y-6">
+            <div className="max-w-3xl space-y-2">
+              <div className="text-xs font-mono-num font-semibold uppercase tracking-[0.2em] text-[#E85D2A]">
+                Quick Guide · Read in 5 Seconds
               </div>
-              <p className="text-xs text-[#9AA7B8] mt-1">
-                Meet and race real drivers together in one shared city lobby.
+              <h3 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
+                What is <span className="text-[#F3DF9A]">Multiplayer Open World</span>?
+              </h3>
+              <p className="text-base sm:text-lg text-[#E2E8F0] leading-relaxed pt-1">
+                Play live with <strong className="text-white">real people</strong> inside <strong className="text-[#F3DF9A]">one huge free-roam city</strong> — drive anywhere, pull off heists, and outrun police chases right in your browser.
               </p>
             </div>
-          </div>
-          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
-            <Map className="w-5 h-5 text-[#E5A93B] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
-                4-District Open World
+
+            <div className="grid sm:grid-cols-3 gap-4">
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#E85D2A]/40 p-5 space-y-3">
+                <div className="w-11 h-11 rounded-lg bg-[#E85D2A]/20 border border-[#E85D2A]/50 flex items-center justify-center">
+                  <Users className="w-5 h-5 text-[#FF8A5B]" />
+                </div>
+                <div>
+                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-white leading-none">
+                    Real Players
+                  </div>
+                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
+                    Share the city live with <strong className="text-white">other humans</strong> — not just computer bots.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-[#9AA7B8] mt-1">
-                Roam Oceanfront, Downtown, Palm Park &amp; Harbor freely.
-              </p>
-            </div>
-          </div>
-          <div className="bg-[#10161F] p-5 flex items-start gap-3.5">
-            <Gamepad2 className="w-5 h-5 text-[#34D399] shrink-0 mt-0.5" />
-            <div>
-              <div className="font-display text-xl font-bold text-[#F1F5F9] leading-tight">
-                Play Anywhere
+
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#D4AF37]/45 p-5 space-y-3">
+                <div className="w-11 h-11 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center">
+                  <Map className="w-5 h-5 text-[#F6E2A2]" />
+                </div>
+                <div>
+                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-[#F6E2A2] leading-none">
+                    Go Anywhere
+                  </div>
+                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
+                    No fixed race track — roam <strong className="text-white">all 4 city districts</strong> freely.
+                  </p>
+                </div>
               </div>
-              <p className="text-xs text-[#9AA7B8] mt-1">
-                Keyboard, USB/Bluetooth controller &amp; touch joystick ready.
-              </p>
+
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#34D399]/40 p-5 space-y-3">
+                <div className="w-11 h-11 rounded-lg bg-[#34D399]/20 border border-[#34D399]/50 flex items-center justify-center">
+                  <Gamepad2 className="w-5 h-5 text-[#6EE7B7]" />
+                </div>
+                <div>
+                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-white leading-none">
+                    Any Device
+                  </div>
+                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
+                    No download needed — <strong className="text-white">keyboard, joystick, or touch</strong>.
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
         </div>
