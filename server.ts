@@ -6,8 +6,10 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServerMessage, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
 
-const isProduction = process.env.NODE_ENV === 'production';
-const PORT = Number(process.env.PORT || (isProduction ? 10000 : 3000));
+const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
+const isRenderOrProdEnv =
+  process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+const PORT = Number(process.env.PORT || (isRenderOrProdEnv ? 10000 : 3000));
 
 const VALID_VEHICLES: Set<string> = new Set(['coupe', 'muscle', 'interceptor', 'supercar', 'roadster']);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -74,11 +76,20 @@ async function startServer() {
     console.error('WebSocket server error:', err);
   });
 
+  function safeSend(socket: WebSocket, payload: string) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    try {
+      socket.send(payload);
+    } catch (err) {
+      console.error('WebSocket send error:', err);
+    }
+  }
+
   function broadcast(payload: ServerToClientMessage, exclude?: WebSocket) {
     const raw = JSON.stringify(payload);
     for (const client of wss.clients) {
-      if (client !== exclude && client.readyState === WebSocket.OPEN) {
-        client.send(raw);
+      if (client !== exclude) {
+        safeSend(client, raw);
       }
     }
   }
@@ -96,7 +107,7 @@ async function startServer() {
       selfId: id,
       players: Array.from(players.values()),
     };
-    ws.send(JSON.stringify(welcomeMsg));
+    safeSend(ws, JSON.stringify(welcomeMsg));
 
     ws.on('message', (data) => {
       if (typeof data !== 'string' && !Buffer.isBuffer(data)) return;
@@ -109,7 +120,7 @@ async function startServer() {
       if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return;
 
       if (parsed.type === 'ping') {
-        ws.send(JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+        safeSend(ws, JSON.stringify({ type: 'pong', timestamp: Date.now() }));
         return;
       }
 
@@ -270,14 +281,9 @@ async function startServer() {
   const distPath = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? distCandidates[0];
   const hasBuiltDist = fs.existsSync(path.join(distPath, 'index.html'));
 
-  if (!isProduction) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else if (hasBuiltDist) {
+  const useStaticDist = hasBuiltDist && (isRenderOrProdEnv || !isDevLifecycle);
+
+  if (useStaticDist) {
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       if (req.path.startsWith('/api/')) {
@@ -286,8 +292,16 @@ async function startServer() {
       }
       res.sendFile(path.join(distPath, 'index.html'));
     });
+  } else if (isRenderOrProdEnv) {
+    console.error(`Production build missing at ${distPath}. Run "npm run build" before starting.`);
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'Not found' });
+        return;
+      }
+      res.status(503).send('Sunline City build is missing. Please run npm run build && npm run build:server.');
+    });
   } else {
-    console.warn(`Production build not found at ${distPath}; falling back to Vite middleware.`);
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -311,10 +325,17 @@ async function startServer() {
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(
-      `Sunline City server listening on http://0.0.0.0:${PORT} (mode=${isProduction ? 'production' : 'development'}, dist=${hasBuiltDist})`
+      `Sunline City server listening on http://0.0.0.0:${PORT} (mode=${useStaticDist ? 'static-production' : isRenderOrProdEnv ? 'production-missing-dist' : 'development'}, dist=${hasBuiltDist})`
     );
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
 
 startServer().catch((err) => {
   console.error('Failed to start server:', err);
