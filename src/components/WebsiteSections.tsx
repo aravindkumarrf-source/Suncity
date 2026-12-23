@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DAILY_TAKEDOWN_LIMIT,
   formatPassRemaining,
   FULL_GAME_PERKS,
   GAME_PRICE_INR,
@@ -338,6 +339,11 @@ export function WebsiteSections({
                 </div>
               </div>
             </div>
+
+            <div className="rounded-lg bg-[#7F1D1D]/25 border border-[#EF4444]/35 px-4 py-3 text-xs sm:text-sm text-[#FECACA] leading-relaxed">
+              <strong className="text-white uppercase tracking-wide text-xs font-extrabold mr-1.5">Combat Rule:</strong>
+              When players fight or shoot each other, you get <strong className="text-white">{DAILY_TAKEDOWN_LIMIT} takedowns per day</strong>. Once all {DAILY_TAKEDOWN_LIMIT} are used today, you can play again the next day.
+            </div>
           </div>
         </div>
 
@@ -356,7 +362,7 @@ export function WebsiteSections({
                   <span className="font-mono-num text-3xl font-semibold text-[#F1F5F9]">
                     ₹{GAME_TRIAL_PRICE_INR}<span className="text-base font-normal text-[#9AA7B8]">/month</span>
                   </span>
-                  <div className="text-[11px] text-[#9AA7B8]">Full 30-day access</div>
+                  <div className="text-[11px] text-[#9AA7B8]">30-day access · {DAILY_TAKEDOWN_LIMIT} takedowns/day</div>
                 </div>
               </div>
               <ul className="space-y-2.5 text-sm text-[#CBD5E1]">
@@ -413,7 +419,7 @@ export function WebsiteSections({
                 </div>
                 <div className="text-right shrink-0">
                   <span className="font-mono-num text-3xl font-semibold text-[#F3DF9A]">₹{GAME_PRICE_INR}</span>
-                  <div className="text-[11px] text-[#D4AF37]">One-time lifetime</div>
+                  <div className="text-[11px] text-[#D4AF37]">One-time · {DAILY_TAKEDOWN_LIMIT} takedowns/day</div>
                 </div>
               </div>
               <ul className="space-y-2.5 text-sm text-[#E2E8F0]">

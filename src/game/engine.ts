@@ -66,6 +66,8 @@ interface Bullet {
   life: number;
   fromPlayer: boolean;
   color: string;
+  shooterId?: string;
+  shooterName?: string;
 }
 
 interface Particle {
@@ -114,6 +116,7 @@ export interface EngineCallbacks {
     vehicle: VehicleId;
     controlUsed: ControlUsed;
   }) => void;
+  onPvpTakedown?: (killerName: string) => void;
 }
 
 const TIME_PALETTES: Record<
@@ -222,6 +225,8 @@ export class SunlineEngine {
   private sessionMaxWanted = 0;
   private sessionStartSec = 0;
   private bustedReason = '';
+  private bustedByPlayer = false;
+  private lastPvpAttacker: { id: string; name: string; at: number } | null = null;
 
   // Lifetime task stats (seeded from profile / local state)
   private totalDriftPoints = 0;
@@ -270,6 +275,7 @@ export class SunlineEngine {
 
   // Real-time WebSocket Multiplayer
   private ws: WebSocket | null = null;
+  private selfId: string | null = null;
   private wsConnected = false;
   private wsReconnectTimer: number | null = null;
   private wsSendTimer = 0;
@@ -429,6 +435,8 @@ export class SunlineEngine {
     this.sessionMaxWanted = 0;
     this.sessionStartSec = this.timeSec;
     this.bustedReason = '';
+    this.bustedByPlayer = false;
+    this.lastPvpAttacker = null;
     this.comboText = '';
     this.driftScoreAccum = 0;
     this.emitAlert('Back on the strip — fresh ride ready.');
@@ -685,6 +693,7 @@ export class SunlineEngine {
           return;
         }
         if (msg.type === 'welcome' && msg.players) {
+          this.selfId = msg.selfId ?? null;
           this.remotePlayers.clear();
           for (const p of msg.players) {
             this.remotePlayers.set(p.id, { ...p, rx: p.x, ry: p.y, ra: p.angle });
@@ -711,8 +720,30 @@ export class SunlineEngine {
             vy: Math.sin(msg.angle) * 860,
             life: 0.55,
             fromPlayer: false,
-            color: '#FBBF24',
+            color: msg.shooterId ? '#FF6B35' : '#FBBF24',
+            shooterId: msg.shooterId,
+            shooterName: msg.shooterName,
           });
+        } else if (msg.type === 'fx:takedown' && msg.killerId && msg.targetName) {
+          if (this.selfId && msg.killerId === this.selfId) {
+            this.score += 800;
+            this.sessionScore += 800;
+            this.cash += 1500;
+            this.sessionCash += 1500;
+            this.respect += 200;
+            this.totalTakedowns += 1;
+            this.alertText = `Takedown! You eliminated ${msg.targetName} (+$1,500)`;
+            this.alertTimer = 3.2;
+            this.spawnPopup(this.playerX, this.playerY - 34, '+$1,500 Takedown', '#F6E2A2');
+            this.audio.playCrash(0.85);
+            this.callbacks.onProgressSave({
+              cash: this.cash,
+              score: this.score,
+              respect: this.respect,
+              heistsCompleted: this.heistsCompleted,
+              escapesCompleted: this.escapesCompleted,
+            });
+          }
         } else if (msg.type === 'event:feed' && msg.text) {
           this.callbacks.onFeedEvent({
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -1200,12 +1231,34 @@ export class SunlineEngine {
             break;
           }
         }
+        if (!hit) {
+          for (const rp of this.remotePlayers.values()) {
+            if (Math.hypot(b.x - rp.rx, b.y - rp.ry) < (rp.inVehicle ? 26 : 16)) {
+              this.spawnSparks(b.x, b.y, 7, '#FF6B35');
+              hit = true;
+              break;
+            }
+          }
+        }
         if (hit) this.bullets.splice(i, 1);
       } else {
-        // Enemy police shot hitting player
+        // Enemy police or rival player shot hitting player
         if (Math.hypot(b.x - this.playerX, b.y - this.playerY) < (this.currentVehicle ? 26 : 15)) {
-          this.damagePlayer(this.currentVehicle ? 5 : 9, 'Cornered by SCPD');
-          this.spawnSparks(b.x, b.y, 4, '#EF4444');
+          if (b.shooterId && b.shooterName) {
+            this.lastPvpAttacker = {
+              id: b.shooterId,
+              name: b.shooterName,
+              at: this.timeSec,
+            };
+            this.damagePlayer(
+              this.currentVehicle ? 8 : 14,
+              `Taken down by ${b.shooterName}`,
+              true
+            );
+          } else {
+            this.damagePlayer(this.currentVehicle ? 5 : 9, 'Cornered by SCPD', false);
+          }
+          this.spawnSparks(b.x, b.y, 5, '#EF4444');
           this.bullets.splice(i, 1);
         }
       }
@@ -1468,7 +1521,8 @@ export class SunlineEngine {
     }
   }
 
-  private damagePlayer(amount: number, reason: string) {
+  private damagePlayer(amount: number, reason: string, fromPvp = false) {
+    if (this.phase !== 'PLAYING') return;
     if (this.playerArmor > 0) {
       const absorbed = Math.min(this.playerArmor, amount * 0.65);
       this.playerArmor -= absorbed;
@@ -1482,7 +1536,25 @@ export class SunlineEngine {
     if (this.playerHealth <= 0) {
       this.playerHealth = 0;
       this.phase = 'BUSTED';
-      this.bustedReason = reason;
+      const recentAttacker =
+        this.lastPvpAttacker && this.timeSec - this.lastPvpAttacker.at <= 6
+          ? this.lastPvpAttacker
+          : null;
+      if (fromPvp || recentAttacker) {
+        const killerName = recentAttacker?.name || 'Rival Driver';
+        this.bustedByPlayer = true;
+        this.bustedReason = reason.startsWith('Taken down by ') ? reason : `Taken down by ${killerName}`;
+        this.sendWs({
+          type: 'fx:takedown',
+          killerId: recentAttacker?.id,
+          killerName,
+        });
+        this.callbacks.onPvpTakedown?.(killerName);
+      } else {
+        this.bustedByPlayer = false;
+        this.bustedReason = reason;
+      }
+      this.lastPvpAttacker = null;
       this.callbacks.onRunEnded({
         cashEarned: Math.round(this.sessionCash),
         scoreEarned: Math.round(this.sessionScore),
@@ -1539,6 +1611,7 @@ export class SunlineEngine {
       comboText: this.comboTimer > 0 ? this.comboText : '',
       alertText: this.alertTimer > 0 ? this.alertText : '',
       bustedReason: this.bustedReason,
+      bustedByPlayer: this.bustedByPlayer,
       timeOfDay: this.timeOfDay,
       muted: this.audio.isMuted(),
       taskStats: {

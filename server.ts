@@ -183,12 +183,37 @@ async function startServer() {
           {
             type: 'fx:shot',
             id,
+            shooterId: id,
+            shooterName: current.name,
             x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
             y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
             angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
           },
           ws
         );
+        return;
+      }
+
+      if (parsed.type === 'fx:takedown') {
+        const victim = players.get(id);
+        if (!victim) return;
+        const killerId = sanitizeString(parsed.killerId, 64, '');
+        const killer = killerId ? players.get(killerId) : undefined;
+        const killerName = killer?.name ?? sanitizeString(parsed.killerName, 28, 'Rival Driver');
+        broadcast({
+          type: 'fx:takedown',
+          killerId: killer?.id ?? killerId,
+          killerName,
+          targetId: id,
+          targetName: victim.name,
+          timestamp: Date.now(),
+        });
+        broadcast({
+          type: 'event:feed',
+          author: killerName,
+          text: `${killerName} took down ${victim.name}`,
+          timestamp: Date.now(),
+        });
         return;
       }
 

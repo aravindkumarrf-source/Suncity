@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy, Mail, Shield, X } from 'lucide-react';
 import {
+  DAILY_TAKEDOWN_LIMIT,
   GAME_PRICE_INR,
   GAME_TRIAL_PRICE_INR,
   SELLER_PAYOUT_EMAIL,
@@ -132,15 +133,21 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
               <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#F1F5F9]">Game Access Passes &amp; Pricing</h4>
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
-                  <li><strong className="text-[#CBD5E1]">Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month):</strong> Grants 30 days of full online play once verified. Paid manually via UPI each month — no auto-debit or automatic recurring charges.</li>
-                  <li><strong className="text-[#CBD5E1]">Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting unlimited online play across supported browsers and devices signed into your Google account.</li>
+                  <li><strong className="text-[#CBD5E1]">Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month):</strong> Grants 30 days of online access once verified (subject to the daily player-takedown limit below). Paid manually via UPI each month — no auto-debit or automatic recurring charges.</li>
+                  <li><strong className="text-[#CBD5E1]">Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting ongoing online access with no monthly fee across supported browsers and devices signed into your Google account (subject to the daily player-takedown limit below).</li>
                   <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID — payment confirmation within 3 minutes (no hidden fees).</li>
                 </ul>
               </div>
               <div className="space-y-1.5">
+                <h4 className="font-semibold text-[#F1F5F9]">Fair-Play Daily Takedown Limit</h4>
+                <p className="text-[#9AA7B8]">
+                  In multiplayer combat, players can fight and shoot other players inside the city. Each player has a limit of <strong className="text-[#CBD5E1]">{DAILY_TAKEDOWN_LIMIT} player-vs-player takedowns per day</strong>. Once you are taken down {DAILY_TAKEDOWN_LIMIT} times in a single day, play pauses until the next day (the counter resets automatically at midnight local time). Standard police busts do not count against this daily limit.
+                </p>
+              </div>
+              <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#F1F5F9]">Player Conduct &amp; Age Suitability</h4>
                 <p className="text-[#9AA7B8]">
-                  Sunline City features arcade driving and fictional city chase missions intended for players aged 13 and older. Exploiting bugs, impersonating staff, submitting false UTR references, or disrupting multiplayer lobbies may result in access suspension.
+                  Sunline City features arcade driving, fictional city chases, and player-vs-player shooting (with no real-money gambling or betting), intended for players aged 13 and older. Exploiting bugs, impersonating staff, submitting false UTR references, or disrupting multiplayer lobbies may result in access suspension.
                 </p>
               </div>
               <div className="space-y-1.5">
@@ -166,7 +173,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
                   <li><strong className="text-[#CBD5E1]">Duplicate or accidental payment:</strong> If you accidentally paid twice for the same pass, the extra amount will be refunded in full via UPI within 3–5 business days.</li>
                   <li><strong className="text-[#CBD5E1]">Unactivated or rejected order:</strong> If a verified payment cannot be activated on your account, we will either activate the pass manually or issue a full refund to the originating UPI handle.</li>
-                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve.</li>
+                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve. The disclosed {DAILY_TAKEDOWN_LIMIT}-takedowns-per-day gameplay limit is a standard game rule and does not constitute a technical failure.</li>
                 </ul>
               </div>
               <div className="space-y-1.5">

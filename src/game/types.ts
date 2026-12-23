@@ -134,6 +134,22 @@ export const GAME_TRIAL_PRICE_INR = 73;
 export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription)
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
+export const DAILY_TAKEDOWN_LIMIT = 10;
+
+export function getLocalDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatUntilTomorrow(now = new Date()): string {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
+  const diffMin = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 60000));
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
 
 export function formatPassRemaining(sec: number): string {
   const safe = Math.max(0, Math.floor(sec));
@@ -153,13 +169,13 @@ export function formatPassRemaining(sec: number): string {
 }
 
 export const TRIAL_PERKS: string[] = [
-  '30 days of full online access across Sunline City',
+  `30 days of online access (${DAILY_TAKEDOWN_LIMIT} player takedowns per day rule)`,
   'Live multiplayer lobby with keyboard, USB & touch controls',
   'Manual monthly renewal via UPI — no auto-debit, upgrade anytime',
 ];
 
 export const FULL_GAME_PERKS: string[] = [
-  'Lifetime Founders Edition ownership across every device',
+  `Lifetime ownership across devices (no monthly fee; ${DAILY_TAKEDOWN_LIMIT} takedowns/day)`,
   'Numbered Black & Gold Membership Card (download & share)',
   'Gold Founder Crest above your car & on the leaderboard',
   'Exclusive Obsidian Gold & Champagne Satin garage finishes',
@@ -379,17 +395,24 @@ export interface GameHudSnapshot {
   comboText: string;
   alertText: string;
   bustedReason: string;
+  bustedByPlayer: boolean;
   timeOfDay: TimeOfDay;
   muted: boolean;
   taskStats: TaskProgressStats;
 }
 
 export interface ServerToClientMessage {
-  type: 'welcome' | 'state:init' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'event:feed' | 'pong';
+  type: 'welcome' | 'state:init' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'fx:takedown' | 'event:feed' | 'pong';
   selfId?: string;
   players?: RemotePlayerState[];
   player?: RemotePlayerState;
   id?: string;
+  shooterId?: string;
+  shooterName?: string;
+  killerId?: string;
+  killerName?: string;
+  targetId?: string;
+  targetName?: string;
   x?: number;
   y?: number;
   angle?: number;
@@ -399,7 +422,7 @@ export interface ServerToClientMessage {
 }
 
 export interface ClientToServerMessage {
-  type: 'player:join' | 'player:update' | 'fx:shot' | 'event:announce' | 'ping';
+  type: 'player:join' | 'player:update' | 'fx:shot' | 'fx:takedown' | 'event:announce' | 'ping';
   name?: string;
   x?: number;
   y?: number;
@@ -413,6 +436,8 @@ export interface ClientToServerMessage {
   carryingLoot?: boolean;
   isBoosting?: boolean;
   isFounder?: boolean;
+  killerId?: string;
+  killerName?: string;
   text?: string;
 }
 

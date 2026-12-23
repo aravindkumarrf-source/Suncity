@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { generateOrderCode } from '../firebase';
 import {
+  DAILY_TAKEDOWN_LIMIT,
   formatPassRemaining,
   FULL_GAME_PERKS,
   GAME_PRICE_INR,
@@ -325,7 +326,9 @@ export function PurchaseModal({
                       </span>
                     </div>
                     <p className="text-xs text-[#9AA7B8] mt-1">
-                      {isTrialExpired ? 'Renew for 30 days full access' : '30 days multiplayer open world access'}
+                      {isTrialExpired
+                        ? `Renew 30-day access (${DAILY_TAKEDOWN_LIMIT} takedowns/day)`
+                        : `30-day access · ${DAILY_TAKEDOWN_LIMIT} takedowns/day`}
                     </p>
                   </button>
                 )}
@@ -467,6 +470,9 @@ export function PurchaseModal({
             <div className="space-y-1.5">
               <p>
                 Zero-fee direct UPI transfer — {selected === 'trial' ? '30-day manual renewal with no auto-debit.' : 'one-time lifetime payment with no auto-renewal.'} <span className="text-[#F1F5F9] font-medium">Payment confirmation within 3 minutes</span> after you submit your UTR.
+              </p>
+              <p className="text-[11px] text-[#CBD5E1]/90">
+                Gameplay rule: Arcade PvP shooting allows <span className="text-[#F1F5F9] font-medium">{DAILY_TAKEDOWN_LIMIT} takedowns per day</span>. After {DAILY_TAKEDOWN_LIMIT} takedowns in a day, play resumes the next day (resets at midnight).
               </p>
               {onOpenLegal && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px]">

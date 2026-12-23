@@ -25,6 +25,9 @@ interface GameHudProps {
   feed: FeedItem[];
   showVirtualJoystick: boolean;
   trialRemainingSec: number | null;
+  dailyLivesLeft: number;
+  dailyLimit: number;
+  resetInText: string;
   onToggleVirtualJoystick: () => void;
   onToggleMute: () => void;
   onCycleTime: (next: TimeOfDay) => void;
@@ -48,6 +51,9 @@ export function GameHud({
   feed,
   showVirtualJoystick,
   trialRemainingSec,
+  dailyLivesLeft,
+  dailyLimit,
+  resetInText,
   onToggleVirtualJoystick,
   onToggleMute,
   onCycleTime,
@@ -101,6 +107,18 @@ export function GameHud({
                 </span>
               </>
             )}
+            <span aria-hidden="true">·</span>
+            <span
+              className={`font-mono-num font-semibold ${
+                dailyLivesLeft <= 0
+                  ? 'text-[#FCA5A5]'
+                  : dailyLivesLeft === 1
+                  ? 'text-[#E5A93B]'
+                  : 'text-[#34D399]'
+              }`}
+            >
+              Lives {dailyLivesLeft}/{dailyLimit}
+            </span>
             {hud.gamepadConnected && (
               <>
                 <span aria-hidden="true">·</span>
@@ -428,46 +446,74 @@ export function GameHud({
         </div>
       )}
 
-      {/* Busted / Run Summary Overlay */}
+      {/* Busted / Taken Down Overlay */}
       {hud.phase === 'BUSTED' && (
         <div className="pointer-events-auto fixed inset-0 z-40 bg-[#0B0F14]/82 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-[#121821] border border-white/12 rounded-lg p-6 space-y-5">
             <div>
-              <h2 className="font-display text-5xl font-bold tracking-tight text-[#E85D2A]">Busted</h2>
+              <h2 className="font-display text-5xl font-bold tracking-tight text-[#E85D2A]">
+                {hud.bustedByPlayer ? 'Taken Down' : 'Busted'}
+              </h2>
               <p className="text-sm text-[#9AA7B8] mt-1">{hud.bustedReason || 'Your run ended on the coast.'}</p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 border-y border-white/10 py-4 text-sm">
+            <div className="grid grid-cols-3 gap-3 border-y border-white/10 py-4 text-sm">
               <div>
                 <div className="text-xs text-[#9AA7B8]">Run Cash</div>
-                <div className="font-mono-num text-lg font-semibold text-[#34D399]">
+                <div className="font-mono-num text-base font-semibold text-[#34D399]">
                   ${hud.sessionCash.toLocaleString()}
                 </div>
               </div>
               <div>
-                <div className="text-xs text-[#9AA7B8]">Total Score</div>
-                <div className="font-mono-num text-lg font-semibold text-[#F1F5F9]">
+                <div className="text-xs text-[#9AA7B8]">Score</div>
+                <div className="font-mono-num text-base font-semibold text-[#F1F5F9]">
                   {hud.score.toLocaleString()}
+                </div>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Lives Today</div>
+                <div
+                  className={`font-mono-num text-base font-semibold ${
+                    dailyLivesLeft <= 0
+                      ? 'text-[#FCA5A5]'
+                      : dailyLivesLeft === 1
+                      ? 'text-[#E5A93B]'
+                      : 'text-[#34D399]'
+                  }`}
+                >
+                  {dailyLivesLeft}/{dailyLimit}
                 </div>
               </div>
             </div>
 
+            {dailyLivesLeft <= 0 && (
+              <div className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/40 border border-[#EF4444]/40 rounded-md px-3.5 py-2.5 leading-relaxed">
+                All {dailyLimit} player takedowns used today. Come back tomorrow to play again — unlocks in <strong className="text-white">{resetInText}</strong>.
+              </div>
+            )}
+
             <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={onRespawn}
-                className="w-full py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Play Again
-              </button>
+              {dailyLivesLeft > 0 ? (
+                <button
+                  type="button"
+                  onClick={onRespawn}
+                  className="w-full py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Play Again
+                </button>
+              ) : (
+                <div className="w-full py-2.5 bg-white/8 border border-white/12 text-[#CBD5E1] text-sm font-semibold rounded-md text-center">
+                  Play Again Tomorrow ({resetInText})
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onExitToSite}
                 className="w-full py-2.5 bg-[#18212D] hover:bg-[#222E3D] text-[#E2E8F0] text-sm font-medium rounded-md flex items-center justify-center gap-2 transition-colors"
               >
                 <Home className="w-4 h-4" />
-                Open Garage &amp; Leaderboard
+                Return to Website
               </button>
             </div>
           </div>

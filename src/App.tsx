@@ -23,11 +23,14 @@ import {
 import { SunlineEngine, type FeedItem } from './game/engine';
 import { LegalModal, type LegalPageKey } from './components/LegalModal';
 import {
+  DAILY_TAKEDOWN_LIMIT,
   DEFAULT_UPI_CONFIG,
   formatPassRemaining,
+  formatUntilTomorrow,
   GAME_PRICE_INR,
   GAME_TASKS,
   GAME_TRIAL_PRICE_INR,
+  getLocalDateKey,
   PAINT_SWATCHES,
   SELLER_PAYOUT_EMAIL,
   VEHICLE_SPECS,
@@ -85,6 +88,7 @@ const INITIAL_HUD: GameHudSnapshot = {
   comboText: '',
   alertText: '',
   bustedReason: '',
+  bustedByPlayer: false,
   timeOfDay: 'golden',
   muted: false,
   taskStats: {
@@ -135,6 +139,41 @@ function loadStoredTaskData(uid: string | undefined): StoredTaskData {
 function saveStoredTaskData(uid: string | undefined, data: StoredTaskData): void {
   try {
     window.localStorage.setItem(taskStorageKey(uid), JSON.stringify(data));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
+interface StoredDailyTakedowns {
+  dateKey: string;
+  count: number;
+}
+
+function dailyTakedownKey(uid: string | undefined): string {
+  return `sunline_daily_takedowns_v1_${uid ?? 'guest'}`;
+}
+
+function loadDailyTakedowns(uid: string | undefined): number {
+  try {
+    const raw = window.localStorage.getItem(dailyTakedownKey(uid));
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as Partial<StoredDailyTakedowns>;
+    if (parsed.dateKey !== getLocalDateKey()) return 0;
+    return typeof parsed.count === 'number'
+      ? Math.max(0, Math.min(DAILY_TAKEDOWN_LIMIT, Math.floor(parsed.count)))
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveDailyTakedowns(uid: string | undefined, count: number): void {
+  try {
+    const payload: StoredDailyTakedowns = {
+      dateKey: getLocalDateKey(),
+      count: Math.max(0, Math.min(DAILY_TAKEDOWN_LIMIT, Math.floor(count))),
+    };
+    window.localStorage.setItem(dailyTakedownKey(uid), JSON.stringify(payload));
   } catch {
     // Ignore storage quota/privacy errors
   }
@@ -242,6 +281,34 @@ function MainApp() {
   }>({ driftPoints: 0, takedowns: 0, topSpeedMph: 0 });
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
+
+  // Daily 10-takedown PvP limit (auto-resets every midnight local time)
+  const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
+  const [dailyResetNotice, setDailyResetNotice] = useState('');
+  const [resetInText, setResetInText] = useState(() => formatUntilTomorrow());
+  const dailyDateRef = useRef(getLocalDateKey());
+  const userUidRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    userUidRef.current = user?.uid;
+    setDailyTakedownsUsed(loadDailyTakedowns(user?.uid));
+    setDailyResetNotice('');
+    dailyDateRef.current = getLocalDateKey();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const today = getLocalDateKey();
+      if (today !== dailyDateRef.current) {
+        dailyDateRef.current = today;
+        setDailyTakedownsUsed(0);
+        setDailyResetNotice('');
+        saveDailyTakedowns(userUidRef.current, 0);
+      }
+      setResetInText(formatUntilTomorrow());
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -460,6 +527,13 @@ function MainApp() {
             .catch(() => {});
         }
       },
+      onPvpTakedown: () => {
+        setDailyTakedownsUsed((prev) => {
+          const next = Math.min(DAILY_TAKEDOWN_LIMIT, prev + 1);
+          saveDailyTakedowns(userUidRef.current, next);
+          return next;
+        });
+      },
     });
 
     engineRef.current = engine;
@@ -648,8 +722,11 @@ function MainApp() {
         (license.expiresAtMs !== null && license.expiresAtMs > Date.now()))
   );
 
+  const dailyLivesLeft = Math.max(0, DAILY_TAKEDOWN_LIMIT - dailyTakedownsUsed);
+  const isDailyLocked = dailyLivesLeft <= 0;
+
   const handleLaunchGame = (enableVirtualJoystick?: boolean) => {
-    // Enforce Gmail sign-in + active trial/full license before playing
+    // Enforce Gmail sign-in + active monthly/full license before playing
     if (!hasValidPlayAccess) {
       setPendingJoystick(enableVirtualJoystick);
       setPurchasePlan(license?.edition === 'trial' ? 'full' : 'trial');
@@ -657,6 +734,14 @@ function MainApp() {
       setPurchaseOpen(true);
       return;
     }
+    if (isDailyLocked) {
+      setDailyResetNotice(
+        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks in ${resetInText}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setDailyResetNotice('');
     const useJoy = enableVirtualJoystick ?? pendingJoystick;
     setPendingJoystick(undefined);
     if (typeof useJoy === 'boolean') {
@@ -797,12 +882,17 @@ function MainApp() {
             feed={feed}
             showVirtualJoystick={showVirtualJoystick}
             trialRemainingSec={trialRemainingSec}
+            dailyLivesLeft={dailyLivesLeft}
+            dailyLimit={DAILY_TAKEDOWN_LIMIT}
+            resetInText={resetInText}
             onToggleVirtualJoystick={() => setShowVirtualJoystick((v) => !v)}
             onToggleMute={handleToggleMute}
             onCycleTime={handleCycleTime}
             onPause={() => engineRef.current?.pauseGame()}
             onResume={() => engineRef.current?.resumeGame()}
-            onRespawn={() => engineRef.current?.resetRun()}
+            onRespawn={() => {
+              if (!isDailyLocked) engineRef.current?.resetRun();
+            }}
             onExitToSite={handleExitToSite}
             claimedTaskIds={claimedTaskIds}
             onClaimTask={handleClaimTask}
@@ -930,16 +1020,29 @@ function MainApp() {
                   </p>
                 )}
 
+                {dailyResetNotice && (
+                  <p className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/45 border border-[#EF4444]/45 px-3.5 py-2.5 rounded-md max-w-xl">
+                    {dailyResetNotice}
+                  </p>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   {hasValidPlayAccess ? (
-                    <button
-                      type="button"
-                      onClick={() => handleLaunchGame()}
-                      className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      Play Online
-                    </button>
+                    isDailyLocked ? (
+                      <div className="px-6 py-3 bg-[#121821]/90 border border-[#EF4444]/45 text-[#FCA5A5] text-sm font-semibold rounded-md flex items-center gap-2 whitespace-nowrap">
+                        <Lock className="w-4 h-4" />
+                        Locked Today (0/{DAILY_TAKEDOWN_LIMIT}) · Back in {resetInText}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleLaunchGame()}
+                        className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        Play Online
+                      </button>
+                    )
                   ) : (
                     <>
                       {license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0 ? (
@@ -1012,7 +1115,7 @@ function MainApp() {
 
           {/* Compact account stats strip below hero */}
           <div className="border-y border-white/8 bg-[#121821]/70">
-            <div className="max-w-6xl mx-auto px-6 py-5 grid grid-cols-2 md:grid-cols-4 gap-6">
+            <div className="max-w-6xl mx-auto px-6 py-5 grid grid-cols-2 md:grid-cols-5 gap-6">
               <div>
                 <div className="text-xs text-[#9AA7B8]">Game License</div>
                 <button
@@ -1036,6 +1139,22 @@ function MainApp() {
                     ? 'Monthly Subscription Expired'
                     : `₹${GAME_TRIAL_PRICE_INR} / Month · ₹${GAME_PRICE_INR} Lifetime`}
                 </button>
+              </div>
+              <div>
+                <div className="text-xs text-[#9AA7B8]">Daily Takedowns</div>
+                <div
+                  className={`font-mono-num text-base font-semibold mt-0.5 ${
+                    isDailyLocked
+                      ? 'text-[#FCA5A5]'
+                      : dailyLivesLeft === 1
+                      ? 'text-[#E5A93B]'
+                      : 'text-[#34D399]'
+                  }`}
+                >
+                  {isDailyLocked
+                    ? `0/${DAILY_TAKEDOWN_LIMIT} · Back tomorrow`
+                    : `${dailyLivesLeft}/${DAILY_TAKEDOWN_LIMIT} lives left`}
+                </div>
               </div>
               <div>
                 <div className="text-xs text-[#9AA7B8]">Banked Cash</div>
