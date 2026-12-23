@@ -4,9 +4,9 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm install --include=dev && npm run build
-    startCommand: ./node_modules/.bin/tsx server.ts
-    healthCheckPath: /api/lobby
+    buildCommand: npm install --include=dev && npm run build && npm run build:server
+    startCommand: node dist-server/server.mjs
+    healthCheckPath: /healthz
     envVars:
       - key: NODE_ENV
         value: production

@@ -6,8 +6,8 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { ClientToServerMessage, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
 
-const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT || (isProduction ? 10000 : 3000));
 
 const VALID_VEHICLES: Set<string> = new Set(['coupe', 'muscle', 'interceptor', 'supercar', 'roadster']);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -49,6 +49,11 @@ async function startServer() {
   const players = new Map<string, RemotePlayerState>();
   const socketToId = new Map<WebSocket, string>();
   let nextClientSeq = 1;
+
+  // Fast health check endpoint for hosting platforms (e.g. Render)
+  app.get('/healthz', (_req, res) => {
+    res.status(200).send('ok');
+  });
 
   // Lightweight health & lobby summary API
   app.get('/api/lobby', (_req, res) => {
@@ -231,8 +236,10 @@ async function startServer() {
     }
   }, 15000);
 
+  const baseDir = import.meta.dirname ?? process.cwd();
   const distCandidates = [
-    path.resolve(import.meta.dirname ?? process.cwd(), 'dist'),
+    path.resolve(baseDir, 'dist'),
+    path.resolve(baseDir, '..', 'dist'),
     path.resolve(process.cwd(), 'dist'),
   ];
   const distPath = distCandidates.find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? distCandidates[0];
@@ -263,6 +270,19 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   }
+
+  server.on('error', (err) => {
+    console.error('HTTP server error:', err);
+  });
+
+  const shutdown = (signal: string) => {
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    wss.close();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(
