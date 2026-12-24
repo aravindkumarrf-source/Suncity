@@ -33,6 +33,9 @@ import {
   GAME_TRIAL_PRICE_INR,
   generateFixedPlayerIdentity,
   MAX_QR_DATA_URL_LEN,
+  OWNER_FIXED_DISPLAY_NAME,
+  OWNER_FIXED_GENDER,
+  OWNER_FIXED_PLAYER_CODE,
   PLAYER_CODE_PATTERN,
   QR_DATA_URL_RE,
   SELLER_PAYOUT_EMAIL,
@@ -258,6 +261,35 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
     handleFirestoreError(error, OperationType.WRITE, playerPath);
   }
 
+  // Apply reserved Founder/Owner fixed ID (AK M 03) automatically for the verified store owner
+  if (
+    user.email === SELLER_PAYOUT_EMAIL &&
+    user.emailVerified &&
+    (profile.displayName !== OWNER_FIXED_DISPLAY_NAME ||
+      profile.playerCode !== OWNER_FIXED_PLAYER_CODE ||
+      profile.gender !== OWNER_FIXED_GENDER ||
+      !profile.identityLocked)
+  ) {
+    try {
+      await updateDoc(playerRef, {
+        displayName: OWNER_FIXED_DISPLAY_NAME,
+        gender: OWNER_FIXED_GENDER,
+        playerCode: OWNER_FIXED_PLAYER_CODE,
+        identityLocked: true,
+        updatedAt: serverTimestamp(),
+      });
+      profile = {
+        ...profile,
+        displayName: OWNER_FIXED_DISPLAY_NAME,
+        gender: OWNER_FIXED_GENDER,
+        playerCode: OWNER_FIXED_PLAYER_CODE,
+        identityLocked: true,
+      };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, playerPath);
+    }
+  }
+
   // Isolate email PII in private subcollection
   if (user.email) {
     try {
@@ -302,8 +334,20 @@ export async function lockPlayerIdentity(
   if (cleanName.length < 2) {
     throw new Error('Please enter a name with at least 2 letters.');
   }
+  const isVerifiedOwner =
+    auth.currentUser.email === SELLER_PAYOUT_EMAIL && auth.currentUser.emailVerified;
+  if (!isVerifiedOwner && cleanName.toUpperCase().replace(/[\s\-]+/g, '') === 'AKM03') {
+    throw new Error('That player ID is reserved. Please choose another name.');
+  }
 
-  const generated = generateFixedPlayerIdentity(cleanName, gender, profile.uid);
+  const generated = isVerifiedOwner
+    ? {
+        chosenName: 'AK',
+        gender: OWNER_FIXED_GENDER,
+        playerCode: OWNER_FIXED_PLAYER_CODE,
+        fixedDisplayName: OWNER_FIXED_DISPLAY_NAME,
+      }
+    : generateFixedPlayerIdentity(cleanName, gender, profile.uid);
   const playerRef = doc(db, 'players', profile.uid);
   const identityRef = doc(db, 'players', profile.uid, 'private', 'identity');
   const path = `players/${profile.uid}/private/identity`;

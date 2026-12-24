@@ -6,6 +6,9 @@ export type CameraMode = 'rotate' | 'fixed';
 export type PlayerGender = 'male' | 'female';
 
 export const PLAYER_CODE_PATTERN = /^[A-Z0-9\-]+$/;
+export const OWNER_FIXED_DISPLAY_NAME = 'AK M 03';
+export const OWNER_FIXED_PLAYER_CODE = 'M-03';
+export const OWNER_FIXED_GENDER: PlayerGender = 'male';
 
 export function generateFixedPlayerIdentity(
   rawName: string,

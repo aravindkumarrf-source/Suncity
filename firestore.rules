@@ -382,6 +382,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidPlayerProfile(incoming())
         && (!('identityLocked' in incoming()) || incoming().identityLocked == false)
+        && (incoming().displayName != 'AK M 03' || isStoreOwner())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -406,6 +407,20 @@ service cloud.firestore {
               'updatedAt'
             ])
             && existsAfter(/databases/$(database)/documents/players/$(userId)/private/identity))
+          // Action: Reserved Founder/Owner fixed ID (strictly restricted to verified store owner)
+          || (isStoreOwner()
+            && userId == request.auth.uid
+            && incoming().displayName == 'AK M 03'
+            && incoming().gender == 'male'
+            && incoming().playerCode == 'M-03'
+            && incoming().identityLocked == true
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'gender',
+              'playerCode',
+              'identityLocked',
+              'updatedAt'
+            ]))
           // Action: Sync game progress & stats (never touches locked identity fields)
           || incoming().diff(existing()).affectedKeys().hasOnly([
             'photoURL',
