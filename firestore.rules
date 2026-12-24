@@ -428,10 +428,8 @@ service cloud.firestore {
               && incoming().uid == existing().uid
               && incoming().updatedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'usedSec', 'updatedAt'])
-              && (
-                (incoming().dateKey == existing().dateKey && incoming().usedSec >= existing().usedSec)
-                || incoming().dateKey > existing().dateKey
-              ))
+              && incoming().usedSec >= existing().usedSec
+              && incoming().dateKey >= existing().dateKey)
             || (docId == 'license'
               && isStoreOwner()
               && (existing().edition == 'trial' || incoming().edition == 'full')

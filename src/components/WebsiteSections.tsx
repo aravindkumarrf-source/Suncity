@@ -373,36 +373,41 @@ export function WebsiteSections({
           </div>
         </div>
 
-        {/* Daily Free Game Play Section (5 Minutes per Login Player · 4:00 PM – 9:00 PM) & Website Details */}
+        {/* Eye-Catching One-Time Free Trial Section (5 Minutes per User · Open 4:00 PM – 9:00 PM) & Website Details */}
         <div
           id="free-play"
-          className="relative rounded-xl overflow-hidden mb-10 border border-[#34D399]/40 bg-gradient-to-br from-[#0F1B18] via-[#121821] to-[#0E131B] shadow-[0_18px_42px_-20px_rgba(16,185,129,0.28)]"
+          className="relative rounded-xl overflow-hidden mb-10 border-2 border-[#34D399]/65 bg-gradient-to-br from-[#062C1E] via-[#0F1B1D] to-[#111520] shadow-[0_24px_56px_-18px_rgba(52,211,153,0.42)]"
         >
-          <div className="h-1 w-full bg-gradient-to-r from-[#34D399] via-[#E5A93B] to-[#34D399]" />
+          <div className="h-2 w-full bg-gradient-to-r from-[#34D399] via-[#F3DF9A] to-[#E85D2A]" />
           <div className="p-6 sm:p-8 space-y-6">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-1.5 max-w-2xl">
-                <div className="inline-flex items-center gap-1.5 text-xs font-mono-num font-semibold uppercase tracking-[0.18em] text-[#6EE7B7]">
-                  <Clock className="w-3.5 h-3.5" />
-                  Free Game Play · Daily 4:00 PM – 9:00 PM
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#052E16] bg-[#34D399] px-2.5 py-0.5 rounded">
+                    LIMITED WELCOME OFFER
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono-num font-bold uppercase tracking-[0.14em] text-[#F3DF9A]">
+                    <Clock className="w-3.5 h-3.5" />
+                    One Time Per User · 4:00 PM – 9:00 PM
+                  </span>
                 </div>
-                <h3 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
-                  Try <span className="text-[#6EE7B7]">5 Minutes Free</span> Every Day
+                <h3 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
+                  Claim Your <span className="text-[#6EE7B7]">5 Minutes FREE</span> Trial!
                 </h3>
-                <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed">
-                  Every signed-in player gets <strong className="text-white">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} minutes of free gameplay</strong> once per day. Free play opens strictly between <strong className="text-white">4:00 PM and 9:00 PM</strong> daily (local time).
+                <p className="text-sm sm:text-base text-[#E2E8F0] leading-relaxed">
+                  New to Sunline City? Sign in with Gmail and test drive the live city with <strong className="text-[#6EE7B7]">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} FREE minutes</strong> — <strong className="text-white">one-time offer per account</strong> (does not reset daily). Free trial window opens daily from <strong className="text-[#F3DF9A]">4:00 PM to 9:00 PM</strong> (local time).
                 </p>
               </div>
-              <div className="shrink-0 text-left md:text-right">
-                <div className="text-[11px] uppercase tracking-wider text-[#9AA7B8]">Free Play Status</div>
+              <div className="shrink-0 text-left md:text-right bg-[#0B0F14]/75 border border-white/12 rounded-lg px-4 py-3">
+                <div className="text-[11px] uppercase tracking-wider text-[#9AA7B8]">Trial Window</div>
                 <div
-                  className={`font-mono-num text-sm font-bold mt-0.5 ${
-                    freePlayWindowOpen ? 'text-[#34D399]' : 'text-[#E5A93B]'
+                  className={`font-mono-num text-sm sm:text-base font-extrabold mt-0.5 ${
+                    freePlayWindowOpen ? 'text-[#34D399]' : 'text-[#F3DF9A]'
                   }`}
                 >
                   {freePlayWindowOpen
-                    ? 'OPEN NOW · 4:00 PM – 9:00 PM'
-                    : `CLOSED · Opens in ${freePlayOpensInText}`}
+                    ? 'OPEN NOW · 4 PM – 9 PM'
+                    : `OPENS IN ${freePlayOpensInText}`}
                 </div>
               </div>
             </div>
@@ -414,41 +419,43 @@ export function WebsiteSections({
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              {/* Rule 1: Time Limit */}
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#34D399]/30 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#6EE7B7]">
+              {/* Rule 1: One-Time 5 Min Limit */}
+              <div className="rounded-lg bg-[#0B0F14]/82 border border-[#34D399]/45 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#6EE7B7]">
                   <Clock className="w-4 h-4" />
-                  5 Min Per Player
+                  1× Free Offer Per User
                 </div>
-                <div className="font-mono-num text-2xl font-bold text-white">
+                <div className="font-mono-num text-3xl font-extrabold text-white">
                   {isSignedIn && !hasPaidPlayAccess
-                    ? `${formatFreePlayClock(freePlayRemainingSec)} left`
-                    : `${Math.floor(FREE_PLAY_DURATION_SEC / 60)}:00 / day`}
+                    ? freePlayRemainingSec > 0
+                      ? `${formatFreePlayClock(freePlayRemainingSec)} left`
+                      : 'Used (0:00)'
+                    : `${Math.floor(FREE_PLAY_DURATION_SEC / 60)}:00 FREE`}
                 </div>
-                <p className="text-xs text-[#9AA7B8] leading-relaxed">
+                <p className="text-xs text-[#CBD5E1] leading-relaxed">
                   {isSignedIn && hasPaidPlayAccess
                     ? 'Your active membership already includes unlimited 24/7 play.'
-                    : 'Saved to your account across devices. Timer runs only while actively playing.'}
+                    : 'One-time 5-minute trial per Gmail account. Saved in our database across devices — no daily reset.'}
                 </p>
               </div>
 
               {/* Rule 2: Daily Hours */}
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#E5A93B]/30 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#F3DF9A]">
+              <div className="rounded-lg bg-[#0B0F14]/82 border border-[#F3DF9A]/45 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#F3DF9A]">
                   <Play className="w-4 h-4" />
-                  Daily Schedule
+                  Open Hours
                 </div>
-                <div className="font-display text-2xl font-bold text-white">
+                <div className="font-display text-3xl font-extrabold text-white leading-tight">
                   4:00 PM – 9:00 PM
                 </div>
-                <p className="text-xs text-[#9AA7B8] leading-relaxed">
-                  Open every day in this 5-hour window. Outside these hours, only members can enter the city.
+                <p className="text-xs text-[#CBD5E1] leading-relaxed">
+                  Use your one-time 5-minute free trial during this window any day. Members play 24/7 with no clock limits.
                 </p>
               </div>
 
               {/* Rule 3: Website Details */}
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-white/15 p-4 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#CBD5E1]">
+              <div className="rounded-lg bg-[#0B0F14]/82 border border-white/18 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#CBD5E1]">
                   <Globe className="w-4 h-4 text-[#6EE7B7]" />
                   Website Details
                 </div>
@@ -481,17 +488,17 @@ export function WebsiteSections({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
-              <div className="text-xs text-[#9AA7B8]">
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/12">
+              <div className="text-xs sm:text-sm text-[#CBD5E1]">
                 {!isSignedIn
-                  ? 'Sign in with your Gmail account to start your daily 5-minute free session during 4:00 PM – 9:00 PM.'
+                  ? 'Sign in with Gmail to claim your one-time 5-minute FREE trial (playable 4:00 PM – 9:00 PM).'
                   : hasPaidPlayAccess
-                  ? 'Paid membership active — play anytime with no daily time limit.'
+                  ? 'Paid membership active — play anytime with no time limit.'
                   : freePlayRemainingSec <= 0
-                  ? 'You finished today’s 5-minute free session. Come back tomorrow (4:00 PM – 9:00 PM) or unlock a plan below.'
+                  ? 'You have already claimed your one-time 5-minute free trial. Unlock a plan below to keep playing 24/7!'
                   : freePlayWindowOpen
-                  ? `Ready to jump in — ${formatFreePlayClock(freePlayRemainingSec)} remaining in today’s free session.`
-                  : `Free play opens daily at 4:00 PM (opens in ${freePlayOpensInText}). Upgrade below to play 24/7.`}
+                  ? `Ready to drive — ${formatFreePlayClock(freePlayRemainingSec)} remaining on your one-time free trial.`
+                  : `Your one-time 5-minute free trial opens at 4:00 PM (${freePlayOpensInText}). Upgrade below to play anytime!`}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -499,16 +506,16 @@ export function WebsiteSections({
                   <button
                     type="button"
                     onClick={onSignIn}
-                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap"
+                    className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md transition-all shadow-[0_10px_28px_-8px_rgba(52,211,153,0.65)] hover:-translate-y-0.5 flex items-center gap-2 whitespace-nowrap"
                   >
                     <Lock className="w-4 h-4" />
-                    Sign in with Gmail for Free Play
+                    Claim 5 Min FREE (Sign in)
                   </button>
                 ) : hasPaidPlayAccess ? (
                   <button
                     type="button"
                     onClick={() => onLaunchGame()}
-                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap"
+                    className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     Full Access · Play Online
@@ -517,7 +524,7 @@ export function WebsiteSections({
                   <button
                     type="button"
                     onClick={onStartFreePlay}
-                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap tabular-nums"
+                    className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md transition-all shadow-[0_10px_28px_-8px_rgba(52,211,153,0.65)] hover:-translate-y-0.5 flex items-center gap-2 whitespace-nowrap tabular-nums"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     Play Free Now ({formatFreePlayClock(freePlayRemainingSec)} left)
@@ -526,11 +533,11 @@ export function WebsiteSections({
                   <button
                     type="button"
                     disabled
-                    className="px-5 py-2.5 bg-[#18212D] border border-white/15 text-[#9AA7B8] text-sm font-semibold rounded-md flex items-center gap-2 whitespace-nowrap cursor-not-allowed tabular-nums"
+                    className="px-5 py-3 bg-[#18212D] border border-white/15 text-[#9AA7B8] text-sm font-semibold rounded-md flex items-center gap-2 whitespace-nowrap cursor-not-allowed tabular-nums"
                   >
                     <Clock className="w-4 h-4" />
                     {freePlayRemainingSec <= 0
-                      ? '5 Min Used Today · Back at 4 PM'
+                      ? 'Free Trial Already Used'
                       : `Opens at 4:00 PM (${freePlayOpensInText})`}
                   </button>
                 )}

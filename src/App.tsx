@@ -363,21 +363,7 @@ function MainApp() {
         dailyDateRef.current = today;
         setDailyTakedownsUsed(0);
         setDailyResetNotice('');
-        setFreePlayNotice('');
         saveDailyTakedowns(userUidRef.current, 0);
-        freePlayUsedRef.current = 0;
-        lastSyncedFreePlayRef.current = 0;
-        setFreePlayUsedSec(0);
-        const uid = userUidRef.current;
-        if (uid) {
-          void fetchDailyFreePlay(uid, today)
-            .then((rec) => {
-              freePlayUsedRef.current = rec.usedSec;
-              lastSyncedFreePlayRef.current = rec.usedSec;
-              setFreePlayUsedSec(rec.usedSec);
-            })
-            .catch(() => {});
-        }
       }
       setResetInText(formatUntilTomorrow());
       setFreePlayWindowOpen(isFreePlayWindowOpen());
@@ -846,7 +832,7 @@ function MainApp() {
         setIsPlayingView(false);
         engineRef.current?.pauseGame();
         setFreePlayNotice(
-          'Free gameplay window closed (daily 4:00 PM – 9:00 PM). Come back tomorrow at 4:00 PM or unlock a membership for 24/7 play.'
+          'Free play window closed (open daily 4:00 PM – 9:00 PM). Your remaining trial minutes are saved for the next open window, or upgrade for 24/7 play.'
         );
         return;
       }
@@ -875,7 +861,7 @@ function MainApp() {
     setIsPlayingView(false);
     engineRef.current?.pauseGame();
     setFreePlayNotice(
-      'Your 5-minute daily free session has ended! Come back tomorrow between 4:00 PM – 9:00 PM, or upgrade for full access.'
+      'Your one-time 5-minute free trial has ended! Upgrade to a membership to keep playing anytime.'
     );
     setPurchasePlan('trial');
     setPurchaseError('');
@@ -912,13 +898,13 @@ function MainApp() {
       setFreePlayLoaded(true);
     } catch {
       if (!freePlayLoaded) {
-        setFreePlayNotice('Could not verify your daily free play time. Please try again in a moment.');
+        setFreePlayNotice('Could not verify your free trial status. Please try again in a moment.');
         return;
       }
     }
     if (latestUsed >= FREE_PLAY_DURATION_SEC) {
       setFreePlayNotice(
-        'You already used your 5-minute free session today. Come back tomorrow (4:00 PM – 9:00 PM) or unlock a plan to play 24/7.'
+        'Your one-time 5-minute free trial has already been used on this account. Upgrade to continue playing 24/7!'
       );
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;
@@ -1255,6 +1241,25 @@ function MainApp() {
                   </p>
                 </div>
 
+                {/* Eye-Catching One-Time 5-Minute Free Trial Offer */}
+                {!hasValidPlayAccess && (
+                  <a
+                    href="#free-play"
+                    className="group inline-flex flex-wrap items-center gap-x-3 gap-y-1 max-w-xl rounded-lg border-2 border-[#34D399]/75 bg-gradient-to-r from-[#052E16]/92 via-[#064E3B]/88 to-[#1F2937]/88 px-4 py-3 shadow-[0_14px_34px_-10px_rgba(52,211,153,0.48)] hover:border-[#6EE7B7] transition-all"
+                  >
+                    <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#052E16] bg-[#34D399] px-2 py-0.5 rounded">
+                      FREE OFFER
+                    </span>
+                    <span className="text-sm sm:text-base font-extrabold text-white leading-tight">
+                      <span className="text-[#6EE7B7]">5 Minutes Free Play</span> — One Time Per User
+                    </span>
+                    <span className="text-xs font-medium text-[#D1FAE5] tabular-nums">
+                      · Open 4:00 PM – 9:00 PM daily{' '}
+                      {freePlayWindowOpen ? '(OPEN NOW)' : `(Opens in ${freePlayOpensInText})`}
+                    </span>
+                  </a>
+                )}
+
                 {authError && (
                   <p className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/40 border border-[#EF4444]/40 px-3 py-2 rounded-md">
                     {authError}
@@ -1302,7 +1307,7 @@ function MainApp() {
                         {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
                       </button>
                       <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
-                        5 min free/day (4 PM – 9 PM) · Login required to play
+                        5 min FREE (one time per user, 4 PM – 9 PM) · Login required
                       </span>
                     </div>
                   ) : (
@@ -1408,7 +1413,7 @@ function MainApp() {
                   }`}
                 >
                   {!user
-                    ? 'Free 5m (4–9 PM) · Login'
+                    ? 'Free 5m (1× per user · 4–9 PM)'
                     : license?.edition === 'full'
                     ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0

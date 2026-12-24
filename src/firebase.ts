@@ -626,16 +626,13 @@ export async function fetchDailyFreePlay(
     const data = snap.data();
     const storedDate = typeof data.dateKey === 'string' && DATE_KEY_RE.test(data.dateKey)
       ? data.dateKey
-      : '';
+      : todayDateKey;
     const storedUsed = clampInt(Number(data.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    if (storedDate === todayDateKey) {
-      return { dateKey: storedDate, usedSec: storedUsed };
-    }
-    // If stored date is in the future (device clock skewed backward), honor stored usage to prevent bypass
-    if (storedDate > todayDateKey) {
-      return { dateKey: storedDate, usedSec: storedUsed };
-    }
-    return { dateKey: todayDateKey, usedSec: 0 };
+    // One-time 5-minute free trial per user: cumulative usedSec NEVER resets on a new day
+    return {
+      dateKey: storedDate > todayDateKey ? storedDate : todayDateKey,
+      usedSec: storedUsed,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
   }
@@ -665,11 +662,11 @@ export async function saveDailyFreePlay(
     const existingData = snap.data();
     const existingDate = typeof existingData.dateKey === 'string' ? existingData.dateKey : '';
     const existingUsed = clampInt(Number(existingData.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // Respect monotonic rule: never roll back date or lower usedSec on the same day
-    if (dateKey < existingDate) return;
-    if (dateKey === existingDate && safeUsed <= existingUsed) return;
+    // Strict lifetime monotonic rule: never lower usedSec or roll back dateKey
+    const nextDate = dateKey >= existingDate ? dateKey : existingDate;
+    if (safeUsed <= existingUsed) return;
     await updateDoc(ref, {
-      dateKey,
+      dateKey: nextDate,
       usedSec: safeUsed,
       updatedAt: serverTimestamp(),
     });

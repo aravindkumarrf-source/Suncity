@@ -134,7 +134,7 @@ export function GameHud({
                       : 'text-[#6EE7B7]'
                   }`}
                 >
-                  Free Play {formatFreePlayClock(freePlayRemainingSec)} left
+                  Free Trial {formatFreePlayClock(freePlayRemainingSec)} left
                 </span>
               </>
             )}
