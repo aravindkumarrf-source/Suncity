@@ -320,6 +320,7 @@ export class SunlineEngine {
   private bots: BotPlayerEntity[] = [];
   private officers: PoliceOfficerEntity[] = [];
   private policeStopCooldown = 0;
+  private playerOnFootSpeed = 0;
   private bullets: Bullet[] = [];
   private particles: Particle[] = [];
   private skids: SkidMark[] = [];
@@ -577,6 +578,7 @@ export class SunlineEngine {
     this.punchCooldown = 0;
     this.playerPunchAnim = 0;
     this.policeStopCooldown = 0;
+    this.playerOnFootSpeed = 0;
     this.emitAlert('Back on the strip — fresh ride ready.');
     this.pushHud();
   }
@@ -629,6 +631,7 @@ export class SunlineEngine {
     this.particles = [];
     this.skids = [];
     this.policeStopCooldown = 0;
+    this.playerOnFootSpeed = 0;
 
     // Spawn player's garage car right on central boulevard
     const spec = VEHICLE_SPECS[this.preferredVehicle];
@@ -1313,6 +1316,7 @@ export class SunlineEngine {
       this.playerAngle = v.angle;
       const curMph = Math.round(Math.hypot(v.vx, v.vy) * 0.34);
       if (curMph > this.peakSpeedMph) this.peakSpeedMph = curMph;
+      this.playerOnFootSpeed = 0;
       speedRatio = Math.hypot(v.vx, v.vy) / spec.maxSpeed;
     } else {
       // On-foot movement (screen-relative so Up/Left/Right/Down match rotated map)
@@ -1336,6 +1340,7 @@ export class SunlineEngine {
       const col = resolveCircleBuildingCollisions(this.playerX, this.playerY, 13);
       this.playerX = col.x;
       this.playerY = col.y;
+      this.playerOnFootSpeed = len * walkSpeed;
       if (len > 0.1) {
         this.playerAngle = Math.atan2(my, mx);
       }
@@ -1692,8 +1697,22 @@ export class SunlineEngine {
     }
   }
 
+  private isPoliceStandoffActive(combatActive: boolean): boolean {
+    if (!combatActive || this.wanted <= 0 || this.currentVehicle !== null || this.policeStopCooldown > 0) {
+      return false;
+    }
+    if (this.officers.some((o) => o.state === 'chasing' || o.demandDismissed)) {
+      return false;
+    }
+    const officerConfronting = this.officers.some((o) => o.state === 'approaching' || o.state === 'demanding');
+    return officerConfronting || this.playerOnFootSpeed < 30;
+  }
+
   private updateTrafficAndPeds(dt: number, combatActive: boolean) {
     let copSeesPlayer = false;
+    const policeStandoff = this.isPoliceStandoffActive(combatActive);
+    const holdingFire =
+      policeStandoff || this.officers.some((o) => o.state === 'demanding' || o.state === 'approaching');
 
     for (const v of this.vehicles) {
       if (v.hitFlash > 0) v.hitFlash -= dt;
@@ -1704,8 +1723,8 @@ export class SunlineEngine {
         const officerIsOut = v.driverId === null;
         if (officerIsOut) {
           // Officer stepped out of the cruiser — car brakes cleanly with lights flashing
-          v.vx *= Math.pow(0.08, dt);
-          v.vy *= Math.pow(0.08, dt);
+          v.vx *= Math.pow(0.06, dt);
+          v.vy *= Math.pow(0.06, dt);
           if (combatActive && this.wanted > 0 && Math.hypot(this.playerX - v.x, this.playerY - v.y) < 520) {
             copSeesPlayer = true;
           }
@@ -1719,22 +1738,58 @@ export class SunlineEngine {
           const diff = normalizeAngle(desiredAngle - v.angle);
           v.angle += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
 
-          const targetSpd = 165 + this.wanted * 30;
-          v.vx = Math.cos(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
-          v.vy = Math.sin(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
-          v.x += v.vx * dt;
-          v.y += v.vy * dt;
+          const baseSpd = 165 + this.wanted * 30;
+          let moveSpd = baseSpd;
 
-          const col = resolveCircleBuildingCollisions(v.x, v.y, 18);
-          v.x = col.x;
-          v.y = col.y;
-          if (col.collided) {
-            v.angle += 0.9 * dt;
+          if (policeStandoff) {
+            // Same cool standoff rules for ALL police cruisers: stop cleanly around the scene, don't push or shoot
+            if (dist <= 165) {
+              moveSpd = 0;
+            } else if (dist < 275) {
+              moveSpd = Math.min(90, baseSpd * ((dist - 165) / 110));
+            }
+          } else if (!this.currentVehicle && dist <= 115) {
+            // Even during an on-foot pursuit, ease up close instead of ramming/pushing the player
+            moveSpd = 0;
+          } else if (dist <= 78) {
+            moveSpd = baseSpd * 0.45;
           }
 
-          const demandingStop = this.officers.some((o) => o.state === 'demanding');
-          // Police shoot occasionally when close and wanted >= 2 (hold fire while officer demands surrender/fine)
-          if (!demandingStop && this.wanted >= 2 && dist < 340 && Math.random() < dt * (0.45 + this.wanted * 0.14)) {
+          if (moveSpd === 0) {
+            v.vx *= Math.pow(0.05, dt);
+            v.vy *= Math.pow(0.05, dt);
+          } else {
+            // Stop smoothly if another police cruiser is directly blocking ahead
+            const aheadBlocked = this.vehicles.some((other) => {
+              if (!other.isPolice || other === v || other === this.currentVehicle) return false;
+              const odx = other.x - v.x;
+              const ody = other.y - v.y;
+              const odist = Math.hypot(odx, ody);
+              if (odist > 90 || odist < 1) return false;
+              const fwdDot = (odx * Math.cos(v.angle) + ody * Math.sin(v.angle)) / odist;
+              return fwdDot > 0.55;
+            });
+
+            if (aheadBlocked) {
+              v.vx *= Math.pow(0.05, dt);
+              v.vy *= Math.pow(0.05, dt);
+            } else {
+              v.vx = Math.cos(v.angle) * moveSpd;
+              v.vy = Math.sin(v.angle) * moveSpd;
+              v.x += v.vx * dt;
+              v.y += v.vy * dt;
+
+              const col = resolveCircleBuildingCollisions(v.x, v.y, 18);
+              v.x = col.x;
+              v.y = col.y;
+              if (col.collided) {
+                v.angle += 0.9 * dt;
+              }
+            }
+          }
+
+          // Police shoot occasionally when close and wanted >= 2 (hold fire during standoff or officer demand)
+          if (!holdingFire && this.wanted >= 2 && dist < 340 && Math.random() < dt * (0.45 + this.wanted * 0.14)) {
             const shotA = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.14;
             this.bullets.push({
               x: v.x + Math.cos(shotA) * 26,
@@ -1796,12 +1851,44 @@ export class SunlineEngine {
               if (v.isPolice) this.addWanted(Math.max(1, this.wanted));
             }
           } else {
-            this.playerX += nx * push * 1.4;
-            this.playerY += ny * push * 1.4;
-            if (Math.hypot(v.vx, v.vy) > 120) {
-              this.damagePlayer(8, v.isPolice ? 'Run down by pursuit' : 'Hit by traffic');
+            const cruiserSpeed = Math.hypot(v.vx, v.vy);
+            const yieldToPlayer =
+              v.isPolice && (v.driverId === null || policeStandoff || cruiserSpeed < 60);
+            if (yieldToPlayer) {
+              // Cool standoff: police car yields its spot instead of shoving the player
+              v.x -= nx * push;
+              v.y -= ny * push;
+              v.vx = 0;
+              v.vy = 0;
+            } else {
+              this.playerX += nx * push * 1.4;
+              this.playerY += ny * push * 1.4;
+              if (cruiserSpeed > 120) {
+                this.damagePlayer(8, v.isPolice ? 'Run down by pursuit' : 'Hit by traffic');
+              }
             }
           }
+        }
+      }
+    }
+
+    // Keep police cruisers neatly separated so backup cars park calmly around the scene
+    const cops = this.vehicles.filter((v) => v.isPolice && v !== this.currentVehicle);
+    for (let i = 0; i < cops.length; i++) {
+      for (let j = i + 1; j < cops.length; j++) {
+        const a = cops[i];
+        const b = cops[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d < 70 && d > 0.01) {
+          const nx = dx / d;
+          const ny = dy / d;
+          const sep = (70 - d) * 0.5;
+          a.x -= nx * sep;
+          a.y -= ny * sep;
+          b.x += nx * sep;
+          b.y += ny * sep;
         }
       }
     }
