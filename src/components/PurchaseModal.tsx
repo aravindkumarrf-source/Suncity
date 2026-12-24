@@ -123,7 +123,7 @@ export function PurchaseModal({
       : null;
 
   useEffect(() => {
-    if (!open || customQrUrl || !upiLink || !qrCanvasRef.current || isFullOwned || pendingOrder) return;
+    if (!open || !isSignedIn || customQrUrl || !upiLink || !qrCanvasRef.current || isFullOwned || pendingOrder) return;
     void QRCode.toCanvas(qrCanvasRef.current, upiLink, {
       width: 176,
       margin: 2,
@@ -132,7 +132,7 @@ export function PurchaseModal({
         light: '#FFFFFF',
       },
     }).catch(() => {});
-  }, [open, customQrUrl, upiLink, isFullOwned, pendingOrder]);
+  }, [open, isSignedIn, customQrUrl, upiLink, isFullOwned, pendingOrder]);
 
   if (!open) return null;
 
@@ -179,7 +179,9 @@ export function PurchaseModal({
             id="purchase-modal-title"
             className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#F1F5F9]"
           >
-            {isFullOwned
+            {!isSignedIn
+              ? 'Login Required'
+              : isFullOwned
               ? 'Founding Owner Verified'
               : isTrialExpired
               ? 'Monthly Subscription Expired'
@@ -188,7 +190,9 @@ export function PurchaseModal({
               : 'Choose Your Membership'}
           </h2>
           <p className="text-sm text-[#9AA7B8] mt-1">
-            {isFullOwned
+            {!isSignedIn
+              ? 'Please sign in with your Gmail account first to view membership options and play Sunline City.'
+              : isFullOwned
               ? 'Your Gmail account holds lifetime Founders Edition ownership.'
               : isTrialExpired
               ? `Your monthly pass has ended. Renew for ₹${GAME_TRIAL_PRICE_INR}/month or claim Founders Edition (₹${GAME_PRICE_INR}) for lifetime ownership.`
@@ -207,9 +211,11 @@ export function PurchaseModal({
               <Mail className="w-5 h-5 text-[#E5A93B] shrink-0 mt-0.5" />
             )}
             <div className="min-w-0">
-              <div className="text-xs text-[#9AA7B8]">Step 1 · Gmail Account</div>
+              <div className="text-xs text-[#9AA7B8]">
+                {isSignedIn ? 'Step 1 · Gmail Account' : 'Gmail Account Required'}
+              </div>
               <div className="text-sm font-semibold text-[#F1F5F9] truncate">
-                {isSignedIn ? userEmail || 'Signed in with Google' : 'Sign in required to buy & unlock'}
+                {isSignedIn ? userEmail || 'Signed in with Google' : 'Sign in with Gmail to continue'}
               </div>
             </div>
           </div>
@@ -300,8 +306,8 @@ export function PurchaseModal({
           </div>
         )}
 
-        {/* Step 2 & 3: Plan Selector + Manual UPI QR & UTR Form */}
-        {!isFullOwned && !pendingOrder && (
+        {/* Step 2 & 3: Plan Selector + Manual UPI QR & UTR Form (Signed-in users only) */}
+        {isSignedIn && !isFullOwned && !pendingOrder && (
           <>
             <div className="space-y-3">
               <div className="text-xs text-[#9AA7B8]">
@@ -453,7 +459,7 @@ export function PurchaseModal({
           </p>
         )}
 
-        {!isFullOwned && (
+        {isSignedIn && !isFullOwned && (
           <div className="flex items-start gap-2.5 text-xs text-[#9AA7B8] border-t border-white/8 pt-4">
             <ShieldCheck className="w-4 h-4 text-[#9AA7B8] shrink-0 mt-0.5" />
             <div className="space-y-1.5">
@@ -492,6 +498,32 @@ export function PurchaseModal({
           </div>
         )}
 
+        {!isSignedIn && onOpenLegal && (
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#9AA7B8] border-t border-white/8 pt-4">
+            <button
+              type="button"
+              onClick={() => onOpenLegal('terms')}
+              className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+            >
+              Terms
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('refund')}
+              className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+            >
+              Refund Policy
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenLegal('contact')}
+              className="text-[#CBD5E1] hover:text-[#E5A93B] underline underline-offset-2 transition-colors"
+            >
+              Contact Support
+            </button>
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center justify-end gap-3 pt-1">
           <button
@@ -513,7 +545,16 @@ export function PurchaseModal({
             </button>
           )}
 
-          {isFullOwned ? (
+          {!isSignedIn ? (
+            <button
+              type="button"
+              disabled={authBusy}
+              onClick={onSignIn}
+              className="px-6 py-2.5 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md transition-colors whitespace-nowrap disabled:opacity-60"
+            >
+              {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
+            </button>
+          ) : isFullOwned ? (
             <button
               type="button"
               onClick={onPlayNow}

@@ -248,7 +248,13 @@ export function WebsiteSections({
               Play the <span className="text-[#F3DF9A]">Multiplayer Open World Game</span>
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
-              Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} one-time lifetime ownership. Confirmation within 3 minutes via UPI.
+              {isSignedIn ? (
+                <>
+                  Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} one-time lifetime ownership. Confirmation within 3 minutes via UPI.
+                </>
+              ) : (
+                <>Sign in with your Gmail account to view membership options and enter Sunline City online.</>
+              )}
             </p>
           </div>
           {license && (
@@ -347,6 +353,30 @@ export function WebsiteSections({
           </div>
         </div>
 
+        {!isSignedIn ? (
+          <div className="bg-[#121821] border border-white/12 rounded-lg p-8 sm:p-10 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+            <div className="flex items-start gap-4 max-w-xl">
+              <div className="w-12 h-12 rounded-lg bg-[#E5A93B]/15 border border-[#E5A93B]/40 flex items-center justify-center shrink-0">
+                <Lock className="w-5 h-5 text-[#E5A93B]" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-display text-3xl font-bold text-[#F1F5F9] leading-tight">
+                  Login Required
+                </h3>
+                <p className="text-sm text-[#9AA7B8] leading-relaxed">
+                  Please sign in with your Gmail account to access membership plans, unlock the game, and save your progress across devices.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign in with Gmail
+            </button>
+          </div>
+        ) : (
         <div className="grid md:grid-cols-2 gap-6 items-stretch">
           {/* Monthly Subscription (Rs 13/mo) */}
           <div className="bg-[#121821] border border-white/10 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
@@ -460,6 +490,7 @@ export function WebsiteSections({
             )}
           </div>
         </div>
+        )}
 
         {/* Buyer Pending UPI Verification Banner */}
         {myPendingOrder && !isFullOwned && (

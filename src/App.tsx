@@ -947,9 +947,11 @@ function MainApp() {
 
               {/* Zone 2: Clean single-line text nav links */}
               <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA7B8]">
-                <a href="#buy" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
-                  Buy Game
-                </a>
+                {user && (
+                  <a href="#buy" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                    Buy Game
+                  </a>
+                )}
                 <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
                   Tasks
                 </a>
@@ -1066,6 +1068,21 @@ function MainApp() {
                         Play Online
                       </button>
                     )
+                  ) : !user ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        disabled={authBusy || !authReady}
+                        onClick={handleSignIn}
+                        className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-60"
+                      >
+                        <Lock className="w-4 h-4" />
+                        {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
+                      </button>
+                      <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
+                        Login required to access plans &amp; play
+                      </span>
+                    </div>
                   ) : (
                     <>
                       {license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0 ? (
@@ -1143,18 +1160,24 @@ function MainApp() {
                 <div className="text-xs text-[#9AA7B8]">Game License</div>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    if (!user) {
+                      void handleSignIn();
+                      return;
+                    }
                     handleOpenPurchase(
                       license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
                         ? 'full'
                         : 'trial'
-                    )
-                  }
+                    );
+                  }}
                   className={`text-base font-semibold mt-0.5 text-left hover:underline tabular-nums ${
                     hasValidPlayAccess ? 'text-[#34D399]' : 'text-[#E5A93B]'
                   }`}
                 >
-                  {license?.edition === 'full'
+                  {!user
+                    ? 'Login Required'
+                    : license?.edition === 'full'
                     ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
                     ? `Monthly Subscription · ${formatPassRemaining(trialRemainingSec)} left`
