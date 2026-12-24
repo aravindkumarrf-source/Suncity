@@ -62,6 +62,7 @@ const IMG_HERO = '/src/assets/images/sunline_hero_backdrop_1797870176184.jpg';
 
 const INITIAL_HUD: GameHudSnapshot = {
   phase: 'TITLE',
+  playerTag: 'Driver',
   cash: 2500,
   sessionCash: 0,
   score: 0,

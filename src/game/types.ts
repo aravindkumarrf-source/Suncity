@@ -296,6 +296,7 @@ export interface RunSessionRecord {
 export interface RemotePlayerState {
   id: string;
   name: string;
+  playerNumber?: number;
   x: number;
   y: number;
   angle: number;
@@ -395,6 +396,7 @@ export interface TaskProgressStats {
 
 export interface GameHudSnapshot {
   phase: 'TITLE' | 'PLAYING' | 'PAUSED' | 'BUSTED';
+  playerTag: string;
   cash: number;
   sessionCash: number;
   score: number;
@@ -448,6 +450,7 @@ export interface PoliceStopPrompt {
 export interface ServerToClientMessage {
   type: 'welcome' | 'state:init' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'fx:takedown' | 'event:feed' | 'pong';
   selfId?: string;
+  selfNumber?: number;
   players?: RemotePlayerState[];
   player?: RemotePlayerState;
   id?: string;

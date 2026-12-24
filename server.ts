@@ -50,7 +50,9 @@ async function startServer() {
   // Authoritative online lobby state
   const players = new Map<string, RemotePlayerState>();
   const socketToId = new Map<WebSocket, string>();
+  const socketToPlayerNum = new Map<WebSocket, number>();
   let nextClientSeq = 1;
+  let nextPlayerNumber = 101;
 
   // Fast health check endpoint for hosting platforms (e.g. Render)
   app.get('/healthz', (_req, res) => {
@@ -64,6 +66,8 @@ async function startServer() {
       players: Array.from(players.values()).map((p) => ({
         id: p.id,
         name: p.name,
+        playerNumber: p.playerNumber,
+        health: p.health,
         wanted: p.wanted,
         vehicleType: p.vehicleType,
       })),
@@ -99,12 +103,15 @@ async function startServer() {
       console.error('WebSocket client error:', err);
     });
     const id = `drv-${Date.now().toString(36)}-${nextClientSeq++}`;
+    const playerNumber = nextPlayerNumber++;
     socketToId.set(ws, id);
+    socketToPlayerNum.set(ws, playerNumber);
 
-    // Send initial authoritative state snapshot
+    // Send initial authoritative state snapshot with unique assigned lobby number
     const welcomeMsg: ServerToClientMessage = {
       type: 'welcome',
       selfId: id,
+      selfNumber: playerNumber,
       players: Array.from(players.values()),
     };
     safeSend(ws, JSON.stringify(welcomeMsg));
@@ -125,9 +132,13 @@ async function startServer() {
       }
 
       if (parsed.type === 'player:join') {
+        const assignedNum = socketToPlayerNum.get(ws) ?? nextPlayerNumber++;
+        const cleanName = sanitizeString(parsed.name, 28, 'Driver');
+        const displayTag = `${cleanName} #${assignedNum}`;
         const playerState: RemotePlayerState = {
           id,
-          name: sanitizeString(parsed.name, 28, 'Driver'),
+          name: cleanName,
+          playerNumber: assignedNum,
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, 1020),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, 1280),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, 0),
@@ -150,8 +161,8 @@ async function startServer() {
           broadcast(
             {
               type: 'event:feed',
-              author: playerState.name,
-              text: `${playerState.name} entered Sunline City`,
+              author: displayTag,
+              text: `${displayTag} entered Sunline City`,
               timestamp: Date.now(),
             },
             ws
@@ -168,6 +179,7 @@ async function startServer() {
         const next: RemotePlayerState = {
           id,
           name: sanitizeString(parsed.name, 28, current.name),
+          playerNumber: current.playerNumber,
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
@@ -245,6 +257,7 @@ async function startServer() {
     ws.on('close', () => {
       const leavingId = socketToId.get(ws);
       socketToId.delete(ws);
+      socketToPlayerNum.delete(ws);
       if (leavingId && players.has(leavingId)) {
         const leaver = players.get(leavingId);
         players.delete(leavingId);

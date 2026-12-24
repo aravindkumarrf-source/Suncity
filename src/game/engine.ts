@@ -328,6 +328,7 @@ export class SunlineEngine {
   // Real-time WebSocket Multiplayer
   private ws: WebSocket | null = null;
   private selfId: string | null = null;
+  private selfNumber: number | null = null;
   private wsConnected = false;
   private wsReconnectTimer: number | null = null;
   private wsSendTimer = 0;
@@ -886,10 +887,12 @@ export class SunlineEngine {
         }
         if (msg.type === 'welcome' && msg.players) {
           this.selfId = msg.selfId ?? null;
+          this.selfNumber = typeof msg.selfNumber === 'number' ? msg.selfNumber : null;
           this.remotePlayers.clear();
           for (const p of msg.players) {
             this.remotePlayers.set(p.id, { ...p, rx: p.x, ry: p.y, ra: p.angle });
           }
+          this.pushHud();
         } else if ((msg.type === 'player:joined' || msg.type === 'player:updated') && msg.player) {
           const existing = this.remotePlayers.get(msg.player.id);
           if (existing) {
@@ -2314,6 +2317,7 @@ export class SunlineEngine {
 
     this.callbacks.onHudUpdate({
       phase: this.phase,
+      playerTag: this.getLocalPlayerTag(),
       cash: Math.round(this.cash),
       sessionCash: Math.round(this.sessionCash),
       score: Math.round(this.score),
@@ -2555,33 +2559,23 @@ export class SunlineEngine {
       ctx.restore();
     }
 
-    // Remote Multiplayer Players (in cars or on foot)
+    // Remote Multiplayer Players (in cars or on foot) — unique Name #Number + live health bar
     for (const rp of this.remotePlayers.values()) {
       if (rp.inVehicle) {
         this.drawVehicle(ctx, rp.rx, rp.ry, rp.ra, rp.vehicleType, rp.paint, false, rp.isBoosting, 0, pal.lightsOn, false);
       } else {
         this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, '#38BDF8', rp.ra);
       }
-      // Crisp floating player tag (kept upright regardless of camera rotation)
-      ctx.save();
-      ctx.translate(rp.rx, rp.ry);
-      if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
-      ctx.font = '600 11px Manrope, sans-serif';
-      const label = rp.isFounder ? `★ ${rp.name}` : rp.name;
-      const tw = ctx.measureText(label).width;
-      const tagX = -tw / 2 - 6;
-      const tagY = -42;
-      ctx.fillStyle = rp.isFounder ? 'rgba(18, 16, 10, 0.9)' : 'rgba(11, 15, 20, 0.78)';
-      ctx.fillRect(tagX, tagY, tw + 12, 18);
-      if (rp.isFounder) {
-        ctx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tagX, tagY, tw + 12, 18);
-      }
-      ctx.fillStyle = rp.isFounder ? '#F3DF9A' : '#F1F5F9';
-      ctx.textAlign = 'center';
-      ctx.fillText(label, 0, -29);
-      ctx.restore();
+      const remoteLabel = rp.playerNumber ? `${rp.name} #${rp.playerNumber}` : rp.name;
+      this.drawPlayerTagAndHealth(
+        ctx,
+        rp.rx,
+        rp.ry,
+        rp.isFounder ? `★ ${remoteLabel}` : remoteLabel,
+        rp.health,
+        100,
+        { isFounder: Boolean(rp.isFounder), isSelf: false }
+      );
     }
 
     // AI Rival Bot Players (clearly labeled [BOT])
@@ -2630,13 +2624,13 @@ export class SunlineEngine {
       ctx.textAlign = 'center';
       ctx.fillText(label, 0, -27);
 
-      // Compact HP bar when damaged or hostile
-      if (bot.hostile || bot.health < bot.maxHealth) {
-        const bw = 32;
-        const hpRatio = Math.max(0, bot.health / bot.maxHealth);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+      // Compact HP bar always visible under bot nameplate
+      {
+        const bw = 34;
+        const hpRatio = Math.max(0, Math.min(1, bot.health / bot.maxHealth));
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
         ctx.fillRect(-bw / 2, -21, bw, 4);
-        ctx.fillStyle = bot.hostile ? '#EF4444' : '#F59E0B';
+        ctx.fillStyle = hpRatio > 0.6 ? '#34D399' : hpRatio > 0.3 ? '#F59E0B' : '#EF4444';
         ctx.fillRect(-bw / 2, -21, bw * hpRatio, 4);
       }
       ctx.restore();
@@ -2728,6 +2722,20 @@ export class SunlineEngine {
           '#FDE047'
         );
       }
+    }
+
+    // Local Player floating unique Name #Number + live health bar (kept upright)
+    if (this.phase === 'PLAYING' || this.phase === 'PAUSED') {
+      const localLabel = this.getLocalPlayerTag();
+      this.drawPlayerTagAndHealth(
+        ctx,
+        this.playerX,
+        this.playerY,
+        this.isFounder ? `★ ${localLabel}` : localLabel,
+        this.playerHealth,
+        this.playerMaxHealth,
+        { isFounder: this.isFounder, isSelf: true }
+      );
     }
 
     // Live Rotatable Aim Sightline (visible while aiming/shooting on foot or from vehicle)
@@ -2942,6 +2950,65 @@ export class SunlineEngine {
     ctx.fill();
     ctx.restore();
     void angle;
+  }
+
+  private getLocalPlayerTag(): string {
+    return this.selfNumber !== null ? `${this.playerName} #${this.selfNumber}` : this.playerName;
+  }
+
+  private drawPlayerTagAndHealth(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    label: string,
+    health: number,
+    maxHealth: number,
+    opts: { isFounder: boolean; isSelf: boolean }
+  ) {
+    const safeMax = Math.max(1, maxHealth);
+    const clampedHp = Math.max(0, Math.min(safeMax, Math.round(health)));
+    const hpRatio = clampedHp / safeMax;
+    const hpColor = hpRatio > 0.6 ? '#34D399' : hpRatio > 0.3 ? '#F59E0B' : '#EF4444';
+
+    ctx.save();
+    ctx.translate(x, y);
+    if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
+
+    ctx.font = '700 10.5px Manrope, sans-serif';
+    const text = `${label}`;
+    const tw = ctx.measureText(text).width;
+    const barW = Math.max(46, tw + 10);
+    const boxW = barW + 4;
+    const boxX = -boxW / 2;
+    const boxY = -49;
+
+    ctx.fillStyle = opts.isFounder
+      ? 'rgba(18, 16, 10, 0.9)'
+      : opts.isSelf
+      ? 'rgba(6, 44, 30, 0.88)'
+      : 'rgba(11, 15, 20, 0.84)';
+    ctx.fillRect(boxX, boxY, boxW, 25);
+    ctx.strokeStyle = opts.isFounder
+      ? 'rgba(212, 175, 55, 0.9)'
+      : opts.isSelf
+      ? 'rgba(52, 211, 153, 0.85)'
+      : 'rgba(56, 189, 248, 0.6)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(boxX, boxY, boxW, 25);
+
+    ctx.fillStyle = opts.isFounder ? '#F3DF9A' : opts.isSelf ? '#D1FAE5' : '#E0F2FE';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 0, boxY + 11.5);
+
+    // Health bar track + fill + numeric value
+    const trackX = -barW / 2;
+    const trackY = boxY + 16;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+    ctx.fillRect(trackX, trackY, barW, 5);
+    ctx.fillStyle = hpColor;
+    ctx.fillRect(trackX, trackY, barW * hpRatio, 5);
+
+    ctx.restore();
   }
 
   private drawPunchArc(

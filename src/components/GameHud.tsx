@@ -103,6 +103,46 @@ export function GameHud({
             </div>
           </div>
 
+          {/* Always-Visible Player Identity (#Number) & Health Level (Phone + Desktop) */}
+          <div className="bg-[#0B0F14]/86 border border-white/14 backdrop-blur-sm rounded-md px-3 py-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-[#F1F5F9] truncate max-w-[140px]">
+                {hud.playerTag}
+              </span>
+              <span
+                className={`font-mono-num font-bold shrink-0 ${
+                  hud.health / hud.maxHealth > 0.6
+                    ? 'text-[#34D399]'
+                    : hud.health / hud.maxHealth > 0.3
+                    ? 'text-[#E5A93B]'
+                    : 'text-[#FCA5A5]'
+                }`}
+              >
+                HP {hud.health}/{hud.maxHealth}
+              </span>
+            </div>
+            <div className="h-2 bg-white/12 rounded-full overflow-hidden">
+              <div
+                className={`h-full transition-all duration-100 ${
+                  hud.health / hud.maxHealth > 0.6
+                    ? 'bg-[#34D399]'
+                    : hud.health / hud.maxHealth > 0.3
+                    ? 'bg-[#F59E0B]'
+                    : 'bg-[#EF4444]'
+                }`}
+                style={{ width: `${Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100))}%` }}
+              />
+            </div>
+            {hud.inVehicle && hud.vehicleMaxHealth > 0 && (
+              <div className="flex items-center justify-between gap-2 text-[10px] text-[#9AA7B8]">
+                <span className="truncate">{hud.vehicleName}</span>
+                <span className="font-mono-num">
+                  Car {Math.round((hud.vehicleHealth / hud.vehicleMaxHealth) * 100)}%
+                </span>
+              </div>
+            )}
+          </div>
+
           <div className="text-xs text-[#D1DAE5] px-1 flex flex-wrap items-center gap-2 drop-shadow">
             <span className="tabular-nums">
               {hud.onlineCount} online
@@ -389,7 +429,13 @@ export function GameHud({
               <span className="text-[10px] font-mono-num text-[#9AA7B8] w-7">HP</span>
               <div className="flex-1 h-1.5 bg-white/10 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-[#34D399] transition-all duration-100"
+                  className={`h-full transition-all duration-100 ${
+                    hud.health / hud.maxHealth > 0.6
+                      ? 'bg-[#34D399]'
+                      : hud.health / hud.maxHealth > 0.3
+                      ? 'bg-[#F59E0B]'
+                      : 'bg-[#EF4444]'
+                  }`}
                   style={{ width: `${Math.max(0, Math.min(100, (hud.health / hud.maxHealth) * 100))}%` }}
                 />
               </div>
