@@ -9,6 +9,9 @@ export interface VirtualJoystickState {
   drift: boolean;
   boost: boolean;
   fire: boolean;
+  aimActive: boolean;
+  aimX: number; // -1..1 rotatable touch aim stick
+  aimY: number; // -1..1
   enterPressed: boolean;
 }
 
@@ -65,6 +68,9 @@ export class InputManager {
     drift: false,
     boost: false,
     fire: false,
+    aimActive: false,
+    aimX: 0,
+    aimY: 0,
     enterPressed: false,
   };
 
@@ -212,6 +218,12 @@ export class InputManager {
     }
     if (this.virtual.fire) {
       fire = true;
+      this.activeControl = 'touch';
+    }
+    if (this.virtual.aimActive && Math.hypot(this.virtual.aimX, this.virtual.aimY) > 0.12) {
+      aimX = this.virtual.aimX;
+      aimY = this.virtual.aimY;
+      hasStickAim = true;
       this.activeControl = 'touch';
     }
     if (this.virtual.enterPressed) {

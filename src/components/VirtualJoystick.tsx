@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CarFront, Crosshair, Flame, Gauge, Octagon } from 'lucide-react';
 import type { VirtualJoystickState } from '../game/inputManager';
 
@@ -15,16 +15,42 @@ export function VirtualJoystick({
   canEnterVehicle,
   onEnterExit,
 }: VirtualJoystickProps) {
-  const baseRef = useRef<HTMLDivElement | null>(null);
-  const knobRef = useRef<HTMLDivElement | null>(null);
-  const pointerIdRef = useRef<number | null>(null);
-  const [engaged, setEngaged] = useState(false);
+  // Left Movement Stick
+  const moveBaseRef = useRef<HTMLDivElement | null>(null);
+  const moveKnobRef = useRef<HTMLDivElement | null>(null);
+  const movePointerIdRef = useRef<number | null>(null);
+  const [moveEngaged, setMoveEngaged] = useState(false);
 
-  const maxRadius = 46;
+  // Right Rotatable Aim & Shoot Stick
+  const aimBaseRef = useRef<HTMLDivElement | null>(null);
+  const aimKnobRef = useRef<HTMLDivElement | null>(null);
+  const aimArrowRef = useRef<HTMLDivElement | null>(null);
+  const aimPointerIdRef = useRef<number | null>(null);
+  const lastAimVecRef = useRef<{ x: number; y: number } | null>(null);
+  const [aimEngaged, setAimEngaged] = useState(false);
 
-  const updateStick = (clientX: number, clientY: number) => {
-    const base = baseRef.current;
-    const knob = knobRef.current;
+  const maxMoveRadius = 42;
+  const maxAimRadius = 42;
+
+  useEffect(() => {
+    return () => {
+      virtualRef.active = false;
+      virtualRef.moveX = 0;
+      virtualRef.moveY = 0;
+      virtualRef.aimActive = false;
+      virtualRef.aimX = 0;
+      virtualRef.aimY = 0;
+      virtualRef.fire = false;
+      virtualRef.throttle = false;
+      virtualRef.brake = false;
+      virtualRef.drift = false;
+      virtualRef.boost = false;
+    };
+  }, [virtualRef]);
+
+  const updateMoveStick = (clientX: number, clientY: number) => {
+    const base = moveBaseRef.current;
+    const knob = moveKnobRef.current;
     if (!base || !knob) return;
     const rect = base.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
@@ -32,29 +58,87 @@ export function VirtualJoystick({
     let dx = clientX - cx;
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxRadius) {
-      dx = (dx / dist) * maxRadius;
-      dy = (dy / dist) * maxRadius;
+    if (dist > maxMoveRadius) {
+      dx = (dx / dist) * maxMoveRadius;
+      dy = (dy / dist) * maxMoveRadius;
     }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
     virtualRef.active = true;
-    virtualRef.moveX = dx / maxRadius;
-    virtualRef.moveY = dy / maxRadius;
+    virtualRef.moveX = dx / maxMoveRadius;
+    virtualRef.moveY = dy / maxMoveRadius;
   };
 
-  const resetStick = () => {
-    const knob = knobRef.current;
-    if (knob) {
-      knob.style.transform = 'translate(0px, 0px)';
+  const resetMoveStick = () => {
+    if (moveKnobRef.current) {
+      moveKnobRef.current.style.transform = 'translate(0px, 0px)';
     }
     virtualRef.active = false;
     virtualRef.moveX = 0;
     virtualRef.moveY = 0;
-    pointerIdRef.current = null;
-    setEngaged(false);
+    movePointerIdRef.current = null;
+    setMoveEngaged(false);
   };
 
-  const bindHoldButton = (field: 'throttle' | 'brake' | 'drift' | 'boost' | 'fire') => ({
+  const updateAimStick = (clientX: number, clientY: number) => {
+    const base = aimBaseRef.current;
+    const knob = aimKnobRef.current;
+    if (!base || !knob) return;
+    const rect = base.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxAimRadius) {
+      dx = (dx / dist) * maxAimRadius;
+      dy = (dy / dist) * maxAimRadius;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+
+    const nx = dx / maxAimRadius;
+    const ny = dy / maxAimRadius;
+    const mag = Math.hypot(nx, ny);
+
+    // Fire continuously while holding/dragging the aim stick
+    virtualRef.fire = true;
+
+    if (mag > 0.14) {
+      virtualRef.aimActive = true;
+      virtualRef.aimX = nx / mag;
+      virtualRef.aimY = ny / mag;
+      lastAimVecRef.current = { x: nx / mag, y: ny / mag };
+      if (aimArrowRef.current) {
+        const deg = (Math.atan2(ny, nx) * 180) / Math.PI;
+        aimArrowRef.current.style.transform = `rotate(${deg}deg)`;
+        aimArrowRef.current.style.opacity = '1';
+      }
+    } else if (lastAimVecRef.current) {
+      virtualRef.aimActive = true;
+      virtualRef.aimX = lastAimVecRef.current.x;
+      virtualRef.aimY = lastAimVecRef.current.y;
+    } else {
+      virtualRef.aimActive = false;
+      virtualRef.aimX = 0;
+      virtualRef.aimY = 0;
+    }
+  };
+
+  const resetAimStick = () => {
+    if (aimKnobRef.current) {
+      aimKnobRef.current.style.transform = 'translate(0px, 0px)';
+    }
+    if (aimArrowRef.current) {
+      aimArrowRef.current.style.opacity = '0';
+    }
+    virtualRef.fire = false;
+    virtualRef.aimActive = false;
+    virtualRef.aimX = 0;
+    virtualRef.aimY = 0;
+    aimPointerIdRef.current = null;
+    setAimEngaged(false);
+  };
+
+  const bindHoldButton = (field: 'throttle' | 'brake' | 'drift' | 'boost') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -72,105 +156,165 @@ export function VirtualJoystick({
   return (
     <div
       data-ui-control="true"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between px-4 pb-5 sm:px-6 sm:pb-6 select-none touch-none"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-4 pb-5 sm:px-6 sm:pb-6 select-none touch-none"
     >
-      {/* Left Analog Thumbstick */}
-      <div
-        ref={baseRef}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          pointerIdRef.current = e.pointerId;
-          setEngaged(true);
-          updateStick(e.clientX, e.clientY);
-        }}
-        onPointerMove={(e) => {
-          if (pointerIdRef.current !== e.pointerId) return;
-          e.stopPropagation();
-          updateStick(e.clientX, e.clientY);
-        }}
-        onPointerUp={(e) => {
-          if (pointerIdRef.current === e.pointerId) {
-            e.stopPropagation();
-            resetStick();
-          }
-        }}
-        onPointerCancel={resetStick}
-        className={`pointer-events-auto relative h-32 w-32 rounded-full border transition-colors ${
-          engaged
-            ? 'border-[#E85D2A] bg-[#0B0F14]/70'
-            : 'border-white/25 bg-[#0B0F14]/50'
-        } flex items-center justify-center backdrop-blur-sm`}
-        aria-label="Virtual movement joystick"
-      >
-        <div className="h-20 w-20 rounded-full border border-white/10" />
+      {/* Left Side: Separate Player Move Joystick */}
+      <div className="pointer-events-auto flex flex-col items-center gap-1.5">
+        <span className="text-[10px] font-mono-num font-semibold uppercase tracking-[0.18em] text-white/75 drop-shadow">
+          Move
+        </span>
         <div
-          ref={knobRef}
-          className="absolute h-12 w-12 rounded-full bg-[#F1F5F9]/90 border-2 border-[#E85D2A] shadow-lg transition-transform duration-75"
-          style={{ transform: 'translate(0px, 0px)' }}
-        />
+          ref={moveBaseRef}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            movePointerIdRef.current = e.pointerId;
+            setMoveEngaged(true);
+            updateMoveStick(e.clientX, e.clientY);
+          }}
+          onPointerMove={(e) => {
+            if (movePointerIdRef.current !== e.pointerId) return;
+            e.stopPropagation();
+            updateMoveStick(e.clientX, e.clientY);
+          }}
+          onPointerUp={(e) => {
+            if (movePointerIdRef.current === e.pointerId) {
+              e.stopPropagation();
+              resetMoveStick();
+            }
+          }}
+          onPointerCancel={resetMoveStick}
+          className={`relative h-28 w-28 sm:h-32 sm:w-32 rounded-full border-2 transition-colors ${
+            moveEngaged
+              ? 'border-[#34D399] bg-[#0B0F14]/75'
+              : 'border-white/25 bg-[#0B0F14]/52'
+          } flex items-center justify-center backdrop-blur-sm`}
+          aria-label="Separate player movement joystick"
+        >
+          <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full border border-white/10" />
+          <div
+            ref={moveKnobRef}
+            className="absolute h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#F1F5F9]/90 border-2 border-[#34D399] shadow-lg transition-transform duration-75"
+            style={{ transform: 'translate(0px, 0px)' }}
+          />
+        </div>
       </div>
 
-      {/* Right Action Pad */}
-      <div className="pointer-events-auto flex flex-col items-end gap-2.5">
-        <div className="flex items-center gap-2.5">
-          {(inVehicle || canEnterVehicle) && (
+      {/* Right Side: Separate Vehicle/Action Buttons + Rotatable Aim & Shoot Joystick */}
+      <div className="pointer-events-auto flex flex-col items-end gap-2 sm:flex-row sm:items-end sm:gap-3.5">
+        {/* Separate Action Buttons Cluster */}
+        <div className="flex flex-col items-end gap-1.5 sm:gap-2 sm:pb-1">
+          <div className="flex items-center gap-2">
+            {(inVehicle || canEnterVehicle) && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onEnterExit();
+                }}
+                className="h-11 px-3 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+              >
+                <CarFront className="w-4 h-4 text-[#E5A93B]" />
+                {inVehicle ? 'Exit' : 'Enter'}
+              </button>
+            )}
             <button
               type="button"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onEnterExit();
-              }}
-              className="h-12 px-4 rounded-lg bg-[#121821]/85 border border-white/25 text-[#F1F5F9] text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap"
+              {...bindHoldButton('boost')}
+              className="h-11 w-11 rounded-lg bg-[#121821]/88 border border-[#E5A93B]/60 text-[#E5A93B] flex items-center justify-center active:bg-[#E5A93B] active:text-[#0B0F14] transition-colors"
+              aria-label="Nitro boost or sprint"
             >
-              <CarFront className="w-4 h-4 text-[#E5A93B]" />
-              {inVehicle ? 'Exit' : 'Enter'}
+              <Flame className="w-4 h-4" />
             </button>
-          )}
-          <button
-            type="button"
-            {...bindHoldButton('fire')}
-            className="h-12 w-12 rounded-lg bg-[#121821]/85 border border-white/25 text-[#F1F5F9] flex items-center justify-center active:bg-[#E85D2A] active:border-[#E85D2A] transition-colors"
-            aria-label="Fire weapon"
-          >
-            <Crosshair className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            {...bindHoldButton('boost')}
-            className="h-12 w-12 rounded-lg bg-[#121821]/85 border border-[#E5A93B]/60 text-[#E5A93B] flex items-center justify-center active:bg-[#E5A93B] active:text-[#0B0F14] transition-colors"
-            aria-label="Nitro boost"
-          >
-            <Flame className="w-5 h-5" />
-          </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              {...bindHoldButton('drift')}
+              className="h-11 px-2.5 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] text-[11px] font-semibold active:bg-white/20 whitespace-nowrap"
+            >
+              Drift
+            </button>
+            <button
+              type="button"
+              {...bindHoldButton('brake')}
+              className="h-11 w-11 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-red-600/80 transition-colors"
+              aria-label="Brake or reverse"
+            >
+              <Octagon className="w-3.5 h-3.5" />
+              <span>Rev</span>
+            </button>
+            <button
+              type="button"
+              {...bindHoldButton('throttle')}
+              className="h-11 w-12 rounded-lg bg-[#E85D2A]/90 border border-[#F26E3C] text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-[#F26E3C] transition-colors"
+              aria-label="Accelerate"
+            >
+              <Gauge className="w-3.5 h-3.5" />
+              <span>Gas</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            {...bindHoldButton('drift')}
-            className="h-12 px-3.5 rounded-lg bg-[#121821]/85 border border-white/25 text-[#F1F5F9] text-xs font-semibold active:bg-white/20 whitespace-nowrap"
+        {/* Dedicated Rotatable Aim & Shoot Joystick */}
+        <div className="flex flex-col items-center gap-1.5">
+          <span className="text-[10px] font-mono-num font-semibold uppercase tracking-[0.18em] text-[#FF8A5B] drop-shadow">
+            Aim &amp; Fire
+          </span>
+          <div
+            ref={aimBaseRef}
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              aimPointerIdRef.current = e.pointerId;
+              setAimEngaged(true);
+              updateAimStick(e.clientX, e.clientY);
+            }}
+            onPointerMove={(e) => {
+              if (aimPointerIdRef.current !== e.pointerId) return;
+              e.stopPropagation();
+              updateAimStick(e.clientX, e.clientY);
+            }}
+            onPointerUp={(e) => {
+              if (aimPointerIdRef.current === e.pointerId) {
+                e.stopPropagation();
+                resetAimStick();
+              }
+            }}
+            onPointerCancel={resetAimStick}
+            className={`relative h-28 w-28 sm:h-32 sm:w-32 rounded-full border-2 transition-colors ${
+              aimEngaged
+                ? 'border-[#FF6B35] bg-[#3B1207]/75 shadow-[0_0_24px_rgba(232,93,42,0.5)]'
+                : 'border-[#E85D2A]/60 bg-[#0B0F14]/55'
+            } flex items-center justify-center backdrop-blur-sm`}
+            aria-label="Rotatable aim and shoot joystick"
           >
-            Drift
-          </button>
-          <button
-            type="button"
-            {...bindHoldButton('brake')}
-            className="h-14 w-14 rounded-lg bg-[#121821]/85 border border-white/25 text-[#F1F5F9] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold active:bg-red-600/80 transition-colors"
-            aria-label="Brake or reverse"
-          >
-            <Octagon className="w-4 h-4" />
-            <span>Rev</span>
-          </button>
-          <button
-            type="button"
-            {...bindHoldButton('throttle')}
-            className="h-14 w-16 rounded-lg bg-[#E85D2A]/90 border border-[#F26E3C] text-white flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold active:bg-[#F26E3C] transition-colors"
-            aria-label="Accelerate"
-          >
-            <Gauge className="w-4 h-4" />
-            <span>Gas</span>
-          </button>
+            {/* Outer aim ring ticks */}
+            <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full border border-dashed border-[#FF8A5B]/35" />
+
+            {/* Live rotating direction arrow on the ring */}
+            <div
+              ref={aimArrowRef}
+              className="pointer-events-none absolute inset-0 flex items-center justify-end pr-0.5 transition-opacity duration-75"
+              style={{ opacity: 0, transform: 'rotate(0deg)' }}
+            >
+              <span className="h-0 w-0 border-y-[5px] border-y-transparent border-l-[9px] border-l-[#FDE047] drop-shadow" />
+            </div>
+
+            {/* Aim & Fire Knob */}
+            <div
+              ref={aimKnobRef}
+              className={`absolute h-11 w-11 sm:h-12 sm:w-12 rounded-full border-2 shadow-lg flex items-center justify-center transition-colors ${
+                aimEngaged
+                  ? 'bg-[#E85D2A] border-[#FDE047] text-white'
+                  : 'bg-[#1C1412]/90 border-[#E85D2A] text-[#FF8A5B]'
+              }`}
+              style={{ transform: 'translate(0px, 0px)' }}
+            >
+              <Crosshair className="w-5 h-5" />
+            </div>
+          </div>
         </div>
       </div>
     </div>

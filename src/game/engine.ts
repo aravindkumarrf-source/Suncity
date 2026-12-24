@@ -238,6 +238,8 @@ export class SunlineEngine {
   private playerY = 1280;
   private playerAngle = 0;
   private playerAimAngle = 0;
+  private lastManualAimAngle: number | null = null;
+  private isAimingSightActive = false;
   private playerHealth = 100;
   private playerMaxHealth = 100;
   private playerArmor = 50;
@@ -1137,17 +1139,23 @@ export class SunlineEngine {
       }
     }
 
-    // Aiming (Right Analog Stick OR Mouse OR Movement Direction)
+    // Aiming (Rotatable Touch Aim Stick / Right Analog Stick OR Mouse OR Movement Direction)
+    this.isAimingSightActive = inp.hasStickAim || inp.fire;
     if (inp.hasStickAim) {
       this.playerAimAngle = Math.atan2(inp.aimY, inp.aimX);
+      this.lastManualAimAngle = this.playerAimAngle;
     } else if (inp.mouseMovedRecently) {
       const w = window.innerWidth;
       const h = window.innerHeight;
       const worldMouseX = inp.mouseScreenX - w / 2 + this.camX;
       const worldMouseY = inp.mouseScreenY - h / 2 + this.camY;
       this.playerAimAngle = Math.atan2(worldMouseY - this.playerY, worldMouseX - this.playerX);
+      this.lastManualAimAngle = null;
+    } else if (inp.fire && this.lastManualAimAngle !== null) {
+      this.playerAimAngle = this.lastManualAimAngle;
     } else {
       this.playerAimAngle = this.playerAngle;
+      this.lastManualAimAngle = null;
     }
 
     // Firing weapon (drive-by or on-foot)
@@ -1846,6 +1854,31 @@ export class SunlineEngine {
     // Local On-Foot Player
     if (!this.currentVehicle) {
       this.drawOnFootPlayer(ctx, this.playerX, this.playerY, this.playerAngle, '#E85D2A', this.playerAimAngle);
+    }
+
+    // Live Rotatable Aim Sightline (visible while aiming/shooting on foot or from vehicle)
+    if (this.isAimingSightActive && this.phase === 'PLAYING') {
+      const startDist = this.currentVehicle ? 30 : 18;
+      const endDist = startDist + 115;
+      const sx = this.playerX + Math.cos(this.playerAimAngle) * startDist;
+      const sy = this.playerY + Math.sin(this.playerAimAngle) * startDist;
+      const ex = this.playerX + Math.cos(this.playerAimAngle) * endDist;
+      const ey = this.playerY + Math.sin(this.playerAimAngle) * endDist;
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.strokeStyle = 'rgba(255, 138, 91, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.9)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Bullets
