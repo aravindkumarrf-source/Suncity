@@ -31,7 +31,9 @@ import {
   GAME_PRICE_INR,
   GAME_TRIAL_DURATION_SEC,
   GAME_TRIAL_PRICE_INR,
+  generateFixedPlayerIdentity,
   MAX_QR_DATA_URL_LEN,
+  PLAYER_CODE_PATTERN,
   QR_DATA_URL_RE,
   SELLER_PAYOUT_EMAIL,
   UPI_ID_RE,
@@ -41,6 +43,7 @@ import {
   type GameLicense,
   type LicenseEdition,
   type OrderSettlementStatus,
+  type PlayerGender,
   type PlayerProfile,
   type RunSessionRecord,
   type SaleOrder,
@@ -188,6 +191,15 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
       profile = {
         uid: user.uid,
         displayName: sanitizeDisplayName(typeof data.displayName === 'string' ? data.displayName : user.displayName),
+        gender: data.gender === 'female' ? 'female' : data.gender === 'male' ? 'male' : undefined,
+        playerCode:
+          typeof data.playerCode === 'string' &&
+          data.playerCode.length >= 4 &&
+          data.playerCode.length <= 16 &&
+          PLAYER_CODE_PATTERN.test(data.playerCode)
+            ? data.playerCode
+            : undefined,
+        identityLocked: Boolean(data.identityLocked === true),
         photoURL: typeof data.photoURL === 'string' ? data.photoURL.slice(0, 400) : undefined,
         cash: clampInt(Number(data.cash), 0, 99999999),
         score: clampInt(Number(data.score), 0, 99999999),
@@ -239,6 +251,7 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
         unlockedVehicles: ['coupe'],
         controlMode: 'auto',
         isPublicLeaderboard: true,
+        identityLocked: false,
       };
     }
   } catch (error) {
@@ -271,12 +284,67 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
   return profile;
 }
 
+export async function lockPlayerIdentity(
+  profile: PlayerProfile,
+  rawName: string,
+  gender: PlayerGender
+): Promise<PlayerProfile> {
+  if (!auth.currentUser || auth.currentUser.uid !== profile.uid) {
+    throw new Error('Please sign in first.');
+  }
+  if (!auth.currentUser.emailVerified) {
+    throw new Error('A verified Google account is required to lock your player identity.');
+  }
+  if (profile.identityLocked) {
+    return profile;
+  }
+  const cleanName = rawName.trim().replace(/[^a-zA-Z0-9\s\-]/g, '').replace(/\s+/g, ' ');
+  if (cleanName.length < 2) {
+    throw new Error('Please enter a name with at least 2 letters.');
+  }
+
+  const generated = generateFixedPlayerIdentity(cleanName, gender, profile.uid);
+  const playerRef = doc(db, 'players', profile.uid);
+  const identityRef = doc(db, 'players', profile.uid, 'private', 'identity');
+  const path = `players/${profile.uid}/private/identity`;
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(identityRef, {
+      uid: profile.uid,
+      chosenName: generated.chosenName,
+      gender: generated.gender,
+      fixedDisplayName: generated.fixedDisplayName,
+      playerCode: generated.playerCode,
+      lockedAt: serverTimestamp(),
+    });
+    batch.update(playerRef, {
+      displayName: generated.fixedDisplayName,
+      gender: generated.gender,
+      playerCode: generated.playerCode,
+      identityLocked: true,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+
+  return {
+    ...profile,
+    displayName: generated.fixedDisplayName,
+    gender: generated.gender,
+    playerCode: generated.playerCode,
+    identityLocked: true,
+  };
+}
+
 export async function savePlayerProgress(profile: PlayerProfile): Promise<void> {
   if (!auth.currentUser || auth.currentUser.uid !== profile.uid) return;
   const playerPath = `players/${profile.uid}`;
   try {
+    // Locked identity fields (displayName, gender, playerCode, identityLocked) are intentionally omitted
     const updatePayload: Record<string, unknown> = {
-      displayName: sanitizeDisplayName(profile.displayName),
       cash: clampInt(profile.cash, 0, 99999999),
       score: clampInt(profile.score, 0, 99999999),
       respect: clampInt(profile.respect, 0, 9999999),
@@ -367,6 +435,9 @@ export async function fetchLeaderboard(maxRows = 15): Promise<PlayerProfile[]> {
       return {
         uid: String(data.uid || d.id),
         displayName: sanitizeDisplayName(typeof data.displayName === 'string' ? data.displayName : 'Driver'),
+        gender: data.gender === 'female' ? 'female' : data.gender === 'male' ? 'male' : undefined,
+        playerCode: typeof data.playerCode === 'string' ? data.playerCode : undefined,
+        identityLocked: Boolean(data.identityLocked === true),
         photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
         cash: clampInt(Number(data.cash), 0, 99999999),
         score: clampInt(Number(data.score), 0, 99999999),
@@ -395,6 +466,9 @@ export async function fetchLeaderboard(maxRows = 15): Promise<PlayerProfile[]> {
           return {
             uid: String(data.uid || d.id),
             displayName: sanitizeDisplayName(typeof data.displayName === 'string' ? data.displayName : 'Driver'),
+            gender: (data.gender === 'female' ? 'female' : data.gender === 'male' ? 'male' : undefined) as PlayerGender | undefined,
+            playerCode: typeof data.playerCode === 'string' ? data.playerCode : undefined,
+            identityLocked: Boolean(data.identityLocked === true),
             photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
             cash: clampInt(Number(data.cash), 0, 99999999),
             score: clampInt(Number(data.score), 0, 99999999),

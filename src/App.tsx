@@ -12,6 +12,7 @@ import {
   fetchOwnerOrders,
   fetchPlayerSessions,
   fetchStoreUpiConfig,
+  lockPlayerIdentity,
   recordGameSession,
   rejectUpiOrder,
   saveDailyFreePlay,
@@ -23,6 +24,7 @@ import {
   submitUpiPaymentRequest,
 } from './firebase';
 import { SunlineEngine, type FeedItem } from './game/engine';
+import { IdentitySetupModal } from './components/IdentitySetupModal';
 import { LegalModal, type LegalPageKey } from './components/LegalModal';
 import {
   DAILY_TAKEDOWN_LIMIT,
@@ -43,6 +45,7 @@ import {
   type ControlUsed,
   type GameHudSnapshot,
   type GameLicense,
+  type PlayerGender,
   type LicenseEdition,
   type PlayerProfile,
   type RunSessionRecord,
@@ -63,6 +66,7 @@ const IMG_HERO = '/src/assets/images/sunline_hero_backdrop_1797870176184.jpg';
 const INITIAL_HUD: GameHudSnapshot = {
   phase: 'TITLE',
   playerTag: 'Driver',
+  gender: 'male',
   cash: 2500,
   sessionCash: 0,
   score: 0,
@@ -299,6 +303,8 @@ function MainApp() {
   const [localVehicle, setLocalVehicle] = useState<VehicleId>('coupe');
   const [localPaint, setLocalPaint] = useState('#C83E2B');
   const [localUnlocked, setLocalUnlocked] = useState<VehicleId[]>(['coupe']);
+  const [identityLockBusy, setIdentityLockBusy] = useState(false);
+  const [identityLockError, setIdentityLockError] = useState('');
 
   // Leaderboard & Run history
   const [leaderboard, setLeaderboard] = useState<PlayerProfile[]>([]);
@@ -651,12 +657,14 @@ function MainApp() {
     engineRef.current?.setMinimapCanvas(isPlayingView ? minimapRef.current : null);
   }, [isPlayingView]);
 
-  // Sync player identity & garage selection into running game engine
+  // Sync player identity, locked gender & garage selection into running game engine
   useEffect(() => {
     if (!engineRef.current) return;
     if (profile) {
       engineRef.current.setPlayerIdentity({
         name: profile.displayName,
+        gender: profile.gender ?? 'male',
+        identityLocked: Boolean(profile.identityLocked),
         cash: profile.cash,
         score: profile.score,
         respect: profile.respect,
@@ -669,6 +677,8 @@ function MainApp() {
     } else {
       engineRef.current.setPlayerIdentity({
         name: 'Guest Driver',
+        gender: 'male',
+        identityLocked: false,
         cash: localCash,
         score: 0,
         respect: 0,
@@ -1077,9 +1087,35 @@ function MainApp() {
     }
   };
 
+  const handleLockIdentity = useCallback(
+    async (input: { name: string; gender: PlayerGender }) => {
+      if (!profileRef.current) return;
+      setIdentityLockBusy(true);
+      setIdentityLockError('');
+      try {
+        const locked = await lockPlayerIdentity(
+          profileRef.current,
+          input.name,
+          input.gender
+        );
+        setProfile(locked);
+        profileRef.current = locked;
+      } catch (err) {
+        const raw = err instanceof Error ? err.message : 'Could not save your permanent player ID.';
+        setIdentityLockError(raw.startsWith('{') ? 'Could not save your permanent player ID. Please verify your email and try again.' : raw);
+      } finally {
+        setIdentityLockBusy(false);
+      }
+    },
+    []
+  );
+
   const activeVehicle = profile?.selectedVehicle ?? localVehicle;
   const activePaint = profile?.selectedPaint ?? localPaint;
   const activeUnlocked = profile?.unlockedVehicles ?? localUnlocked;
+  const activeDriverName = profile?.displayName ?? 'Guest Driver';
+  const activePlayerGender: PlayerGender = profile?.gender ?? 'male';
+  const isIdentityLocked = Boolean(profile?.identityLocked);
 
   return (
     <div className="min-h-screen bg-[#0B0F14] text-[#F1F5F9]">
@@ -1485,6 +1521,9 @@ function MainApp() {
             localCash={localCash}
             selectedVehicle={activeVehicle}
             selectedPaint={activePaint}
+            playerGender={activePlayerGender}
+            activeDriverName={activeDriverName}
+            isIdentityLocked={isIdentityLocked}
             unlockedVehicles={activeUnlocked}
             leaderboard={leaderboard}
             leaderboardLoading={leaderboardLoading}
@@ -1552,6 +1591,17 @@ function MainApp() {
         onSelectPage={handleOpenLegal}
         onClose={handleCloseLegal}
       />
+
+      {user && profile && !profile.identityLocked && (
+        <IdentitySetupModal
+          open
+          uid={user.uid}
+          initialName={profile.displayName || user.displayName || ''}
+          busy={identityLockBusy}
+          error={identityLockError}
+          onConfirm={(input) => void handleLockIdentity(input)}
+        />
+      )}
     </div>
   );
 }

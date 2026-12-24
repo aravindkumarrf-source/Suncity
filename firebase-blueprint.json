@@ -14,9 +14,25 @@
         },
         "displayName": {
           "type": "string",
-          "description": "Public handle shown in multiplayer city and leaderboard.",
+          "description": "Public handle shown in multiplayer city and leaderboard (locked permanently once identity is created).",
           "minLength": 1,
           "maxLength": 40
+        },
+        "gender": {
+          "type": "string",
+          "description": "Fixed player character gender chosen once after login.",
+          "enum": ["male", "female"]
+        },
+        "playerCode": {
+          "type": "string",
+          "description": "Permanent unique date-based player ID code (e.g. 1405-742).",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "identityLocked": {
+          "type": "boolean",
+          "description": "Once true, displayName, gender, and playerCode are permanently immutable."
         },
         "photoURL": {
           "type": "string",
@@ -126,6 +142,50 @@
         }
       },
       "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "PlayerIdentity": {
+      "title": "Immutable Player Identity",
+      "description": "Owner-only write-once identity record isolating the player's chosen date (PII) and locking their fixed unique game name and gender forever.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chosenName": {
+          "type": "string",
+          "description": "Base name entered once after login.",
+          "minLength": 2,
+          "maxLength": 24
+        },
+        "gender": {
+          "type": "string",
+          "description": "Fixed player gender chosen once after login.",
+          "enum": ["male", "female"]
+        },
+        "fixedDisplayName": {
+          "type": "string",
+          "description": "Permanent formatted unique game name and code shown to all players.",
+          "minLength": 5,
+          "maxLength": 40
+        },
+        "playerCode": {
+          "type": "string",
+          "description": "Permanent unique name-and-gender-based code segment (e.g. M-4821).",
+          "minLength": 4,
+          "maxLength": 16,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "lockedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the identity was permanently locked."
+        }
+      },
+      "required": ["uid", "chosenName", "gender", "fixedDisplayName", "playerCode", "lockedAt"]
     },
     "DailyFreePlay": {
       "title": "One-Time Free Play Trial",
@@ -446,6 +506,10 @@
     "/players/{userId}/private/account": {
       "schema": { "$ref": "#/entities/PlayerPrivateAccount" },
       "description": "Strictly private owner-only account info isolating Google email PII."
+    },
+    "/players/{userId}/private/identity": {
+      "schema": { "$ref": "#/entities/PlayerIdentity" },
+      "description": "Strictly private owner-only write-once identity document storing the player's date (PII) and locking their fixed name/gender forever."
     },
     "/players/{userId}/private/license": {
       "schema": { "$ref": "#/entities/GameLicense" },

@@ -21,6 +21,7 @@ import {
   type ClientToServerMessage,
   type ControlUsed,
   type GameHudSnapshot,
+  type PlayerGender,
   type RemotePlayerState,
   type ServerToClientMessage,
   type TimeOfDay,
@@ -57,6 +58,7 @@ interface PedEntity {
   axis: 'x' | 'y';
   dir: 1 | -1;
   panicTimer: number;
+  gender: PlayerGender;
 }
 
 interface BotPlayerEntity {
@@ -78,6 +80,7 @@ interface BotPlayerEntity {
   respawnTimer: number;
   punchAnim: number;
   punchAngle: number;
+  gender: PlayerGender;
 }
 
 interface PoliceOfficerEntity {
@@ -96,6 +99,7 @@ interface PoliceOfficerEntity {
   punchAnim: number;
   punchAngle: number;
   returnTimer: number;
+  gender: PlayerGender;
 }
 
 interface Bullet {
@@ -250,6 +254,8 @@ export class SunlineEngine {
 
   // Player Profile Mirror
   private playerName = 'Driver';
+  private playerGender: PlayerGender = 'male';
+  private identityLocked = false;
   private cash = 2500;
   private score = 0;
   private respect = 0;
@@ -365,8 +371,14 @@ export class SunlineEngine {
     selectedVehicle: VehicleId;
     selectedPaint: string;
     isFounder?: boolean;
+    gender?: PlayerGender;
+    identityLocked?: boolean;
   }) {
     this.playerName = opts.name;
+    if (opts.gender) {
+      this.playerGender = opts.gender;
+    }
+    this.identityLocked = Boolean(opts.identityLocked);
     this.cash = opts.cash;
     this.score = opts.score;
     this.respect = opts.respect;
@@ -393,6 +405,8 @@ export class SunlineEngine {
       this.sendWs({
         type: 'player:join',
         name: this.playerName,
+        gender: this.playerGender,
+        identityLocked: this.identityLocked,
         x: this.playerX,
         y: this.playerY,
         angle: this.playerAngle,
@@ -406,6 +420,7 @@ export class SunlineEngine {
         isFounder: this.isFounder,
       });
     }
+    this.pushHud();
   }
 
   public setTimeOfDay(t: TimeOfDay) {
@@ -770,32 +785,34 @@ export class SunlineEngine {
         axis: alongX ? 'x' : 'y',
         dir: i % 3 === 0 ? -1 : 1,
         panicTimer: 0,
+        gender: i % 2 === 0 ? 'male' : 'female',
       });
     }
 
-    // Spawn 14 clearly labeled AI rival bots across all 4 districts (attack back when provoked)
+    // Spawn 14 clearly labeled AI rival bots (7 Male + 7 Female mixed names) across all 4 districts
     const botRoster: {
       name: string;
+      gender: PlayerGender;
       x: number;
       y: number;
       shirt: string;
       axis: 'x' | 'y';
       dir: 1 | -1;
     }[] = [
-      { name: 'KAI [BOT]', x: 1180, y: 1250, shirt: '#9333EA', axis: 'x', dir: 1 },
-      { name: 'NOVA [BOT]', x: 920, y: 1220, shirt: '#EC4899', axis: 'x', dir: -1 },
-      { name: 'ZED [BOT]', x: 1560, y: 1240, shirt: '#0EA5E9', axis: 'y', dir: 1 },
-      { name: 'VEX [BOT]', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
-      { name: 'RAX [BOT]', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
-      { name: 'SOL [BOT]', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
-      { name: 'JAX [BOT]', x: 1340, y: 1250, shirt: '#A855F7', axis: 'x', dir: -1 },
-      { name: 'MIA [BOT]', x: 740, y: 760, shirt: '#F43F5E', axis: 'x', dir: 1 },
-      { name: 'REX [BOT]', x: 1680, y: 740, shirt: '#22D3EE', axis: 'x', dir: -1 },
-      { name: 'ZOE [BOT]', x: 1280, y: 1740, shirt: '#EAB308', axis: 'x', dir: 1 },
-      { name: 'LEO [BOT]', x: 2380, y: 1240, shirt: '#FB7185', axis: 'y', dir: 1 },
-      { name: 'AXL [BOT]', x: 480, y: 1760, shirt: '#2DD4BF', axis: 'y', dir: -1 },
-      { name: 'NYX [BOT]', x: 1920, y: 1780, shirt: '#818CF8', axis: 'x', dir: -1 },
-      { name: 'ORY [BOT]', x: 2540, y: 820, shirt: '#FB923C', axis: 'y', dir: 1 },
+      { name: 'ARJUN [BOT]', gender: 'male', x: 1180, y: 1250, shirt: '#9333EA', axis: 'x', dir: 1 },
+      { name: 'NOVA [BOT]', gender: 'female', x: 920, y: 1220, shirt: '#EC4899', axis: 'x', dir: -1 },
+      { name: 'KAI [BOT]', gender: 'male', x: 1560, y: 1240, shirt: '#0EA5E9', axis: 'y', dir: 1 },
+      { name: 'PRIYA [BOT]', gender: 'female', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
+      { name: 'RAX [BOT]', gender: 'male', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
+      { name: 'MAYA [BOT]', gender: 'female', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
+      { name: 'JAX [BOT]', gender: 'male', x: 1340, y: 1250, shirt: '#A855F7', axis: 'x', dir: -1 },
+      { name: 'MIA [BOT]', gender: 'female', x: 740, y: 760, shirt: '#F43F5E', axis: 'x', dir: 1 },
+      { name: 'REX [BOT]', gender: 'male', x: 1680, y: 740, shirt: '#22D3EE', axis: 'x', dir: -1 },
+      { name: 'ZOE [BOT]', gender: 'female', x: 1280, y: 1740, shirt: '#EAB308', axis: 'x', dir: 1 },
+      { name: 'LEO [BOT]', gender: 'male', x: 2380, y: 1240, shirt: '#FB7185', axis: 'y', dir: 1 },
+      { name: 'SARA [BOT]', gender: 'female', x: 480, y: 1760, shirt: '#2DD4BF', axis: 'y', dir: -1 },
+      { name: 'NYX [BOT]', gender: 'female', x: 1920, y: 1780, shirt: '#818CF8', axis: 'x', dir: -1 },
+      { name: 'VEX [BOT]', gender: 'male', x: 2540, y: 820, shirt: '#FB923C', axis: 'y', dir: 1 },
     ];
     botRoster.forEach((b, idx) => {
       const safe = resolveCircleBuildingCollisions(b.x, b.y, 13);
@@ -818,6 +835,7 @@ export class SunlineEngine {
         respawnTimer: 0,
         punchAnim: 0,
         punchAngle: 0,
+        gender: b.gender,
       });
     });
 
@@ -864,6 +882,8 @@ export class SunlineEngine {
         this.sendWs({
           type: 'player:join',
           name: this.playerName,
+          gender: this.playerGender,
+          identityLocked: this.identityLocked,
           x: this.playerX,
           y: this.playerY,
           angle: this.playerAngle,
@@ -1677,6 +1697,8 @@ export class SunlineEngine {
       this.sendWs({
         type: 'player:update',
         name: this.playerName,
+        gender: this.playerGender,
+        identityLocked: this.identityLocked,
         x: Math.round(this.playerX * 10) / 10,
         y: Math.round(this.playerY * 10) / 10,
         angle: Math.round(this.playerAngle * 100) / 100,
@@ -2113,6 +2135,7 @@ export class SunlineEngine {
           punchAnim: 0,
           punchAngle: 0,
           returnTimer: 0,
+          gender: Math.random() < 0.45 ? 'female' : 'male',
         });
         this.audio.playDoor();
         this.emitAlert('SCPD officer exited cruiser — Surrender or pay spot fine!');
@@ -2318,6 +2341,7 @@ export class SunlineEngine {
     this.callbacks.onHudUpdate({
       phase: this.phase,
       playerTag: this.getLocalPlayerTag(),
+      gender: this.playerGender,
       cash: Math.round(this.cash),
       sessionCash: Math.round(this.sessionCash),
       score: Math.round(this.score),
@@ -2539,7 +2563,7 @@ export class SunlineEngine {
     ctx.fill();
     ctx.restore();
 
-    // Pedestrians
+    // Pedestrians (mixed male & female)
     for (const p of this.peds) {
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -2550,23 +2574,45 @@ export class SunlineEngine {
       ctx.rotate(p.angle);
       ctx.fillStyle = p.shirt;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 5.5, 8.5, 0, 0, Math.PI * 2);
+      if (p.gender === 'female') {
+        ctx.ellipse(0, 0, 4.9, 7.2, 0, 0, Math.PI * 2);
+      } else {
+        ctx.ellipse(0, 0, 5.6, 8.6, 0, 0, Math.PI * 2);
+      }
       ctx.fill();
       ctx.fillStyle = '#E5B994';
       ctx.beginPath();
       ctx.arc(1, 0, 4.2, 0, Math.PI * 2);
       ctx.fill();
+      if (p.gender === 'female') {
+        ctx.fillStyle = '#271E1B';
+        ctx.beginPath();
+        ctx.arc(-0.2, 0, 3.8, Math.PI * 0.45, Math.PI * 1.55);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(-4.6, 0, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#1E293B';
+        ctx.beginPath();
+        ctx.arc(0.1, 0, 3.6, Math.PI * 0.55, Math.PI * 1.45);
+        ctx.fill();
+      }
       ctx.restore();
     }
 
-    // Remote Multiplayer Players (in cars or on foot) — unique Name #Number + live health bar
+    // Remote Multiplayer Players (in cars or on foot) — unique Name #Number + gender + live health bar
     for (const rp of this.remotePlayers.values()) {
+      const rpGender: PlayerGender = rp.gender === 'female' ? 'female' : 'male';
+      const rpGenderMark = rpGender === 'female' ? '♀' : '♂';
       if (rp.inVehicle) {
         this.drawVehicle(ctx, rp.rx, rp.ry, rp.ra, rp.vehicleType, rp.paint, false, rp.isBoosting, 0, pal.lightsOn, false);
       } else {
-        this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, '#38BDF8', rp.ra);
+        this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, rpGender === 'female' ? '#F472B6' : '#38BDF8', rp.ra, rpGender);
       }
-      const remoteLabel = rp.playerNumber ? `${rp.name} #${rp.playerNumber}` : rp.name;
+      const remoteLabel = rp.identityLocked
+        ? `${rp.name} ${rpGenderMark}`
+        : `${rp.playerNumber ? `${rp.name} #${rp.playerNumber}` : rp.name} ${rpGenderMark}`;
       this.drawPlayerTagAndHealth(
         ctx,
         rp.rx,
@@ -2599,7 +2645,8 @@ export class SunlineEngine {
         bot.y,
         bot.angle,
         bot.hitFlash > 0 ? '#FFFFFF' : bot.shirt,
-        bot.angle
+        bot.angle,
+        bot.gender
       );
 
       if (bot.punchAnim > 0) {
@@ -2655,7 +2702,8 @@ export class SunlineEngine {
         o.y,
         o.angle,
         o.hitFlash > 0 ? '#FFFFFF' : '#1E3A8A',
-        o.angle
+        o.angle,
+        o.gender
       );
 
       if (o.punchAnim > 0) {
@@ -2711,7 +2759,15 @@ export class SunlineEngine {
 
     // Local On-Foot Player
     if (!this.currentVehicle) {
-      this.drawOnFootPlayer(ctx, this.playerX, this.playerY, this.playerAngle, '#E85D2A', this.playerAimAngle);
+      this.drawOnFootPlayer(
+        ctx,
+        this.playerX,
+        this.playerY,
+        this.playerAngle,
+        this.playerGender === 'female' ? '#EC4899' : '#E85D2A',
+        this.playerAimAngle,
+        this.playerGender
+      );
       if (this.playerPunchAnim > 0) {
         this.drawPunchArc(
           ctx,
@@ -2724,9 +2780,10 @@ export class SunlineEngine {
       }
     }
 
-    // Local Player floating unique Name #Number + live health bar (kept upright)
+    // Local Player floating unique Name #Number + gender + live health bar (kept upright)
     if (this.phase === 'PLAYING' || this.phase === 'PAUSED') {
-      const localLabel = this.getLocalPlayerTag();
+      const genderMark = this.playerGender === 'female' ? '♀' : '♂';
+      const localLabel = `${this.getLocalPlayerTag()} ${genderMark}`;
       this.drawPlayerTagAndHealth(
         ctx,
         this.playerX,
@@ -2922,37 +2979,58 @@ export class SunlineEngine {
     y: number,
     angle: number,
     color: string,
-    aimAngle: number
+    aimAngle: number,
+    gender: PlayerGender = 'male'
   ) {
     ctx.save();
     ctx.translate(x, y);
     ctx.fillStyle = 'rgba(0,0,0,0.36)';
     ctx.beginPath();
-    ctx.arc(3, 5, 10, 0, Math.PI * 2);
+    ctx.arc(3, 5, gender === 'female' ? 9.2 : 10.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.rotate(aimAngle);
     // Shoulders
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.ellipse(0, 0, 8, 12, 0, 0, Math.PI * 2);
+    if (gender === 'female') {
+      ctx.ellipse(0, 0, 7.1, 10.2, 0, 0, Math.PI * 2);
+    } else {
+      ctx.ellipse(0, 0, 8.2, 12.2, 0, 0, Math.PI * 2);
+    }
     ctx.fill();
     // Extended aim arm
     ctx.fillStyle = '#E2E8F0';
-    ctx.fillRect(4, 3, 12, 3.5);
+    ctx.fillRect(4, gender === 'female' ? 2.5 : 3, 12, gender === 'female' ? 3 : 3.5);
     // Head
     ctx.fillStyle = '#F0C7A4';
     ctx.beginPath();
-    ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+    ctx.arc(0, 0, gender === 'female' ? 5.9 : 6.2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#1E293B';
-    ctx.beginPath();
-    ctx.arc(-1, 0, 5.4, Math.PI * 0.5, Math.PI * 1.5);
-    ctx.fill();
+    if (gender === 'female') {
+      // Longer dark hair + swept ponytail with gold band
+      ctx.fillStyle = '#271E1B';
+      ctx.beginPath();
+      ctx.arc(-0.8, 0, 5.7, Math.PI * 0.42, Math.PI * 1.58);
+      ctx.fill();
+      ctx.fillStyle = '#D4AF37';
+      ctx.fillRect(-6.8, -1.6, 1.8, 3.2);
+      ctx.fillStyle = '#271E1B';
+      ctx.beginPath();
+      ctx.ellipse(-9.2, 0, 3.4, 2.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Short trim hair
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.arc(-1, 0, 5.4, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.fill();
+    }
     ctx.restore();
     void angle;
   }
 
   private getLocalPlayerTag(): string {
+    if (this.identityLocked) return this.playerName;
     return this.selfNumber !== null ? `${this.playerName} #${this.selfNumber}` : this.playerName;
   }
 

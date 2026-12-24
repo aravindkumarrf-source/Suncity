@@ -3,6 +3,43 @@ export type ControlMode = 'auto' | 'keyboard' | 'joystick' | 'touch';
 export type ControlUsed = 'keyboard' | 'joystick' | 'touch';
 export type TimeOfDay = 'golden' | 'daylight' | 'dusk';
 export type CameraMode = 'rotate' | 'fixed';
+export type PlayerGender = 'male' | 'female';
+
+export const PLAYER_CODE_PATTERN = /^[A-Z0-9\-]+$/;
+
+export function generateFixedPlayerIdentity(
+  rawName: string,
+  gender: PlayerGender,
+  uidSeed = ''
+): {
+  chosenName: string;
+  gender: PlayerGender;
+  playerCode: string;
+  fixedDisplayName: string;
+} {
+  const cleanedRaw = rawName.trim().replace(/[^a-zA-Z0-9\s\-]/g, '').replace(/\s+/g, ' ');
+  const firstWord = (cleanedRaw.split(' ')[0] || 'Driver').slice(0, 14);
+  const chosenName = (cleanedRaw || 'Driver').slice(0, 24);
+  const gTag = gender === 'female' ? 'F' : 'M';
+
+  // Deterministic 4-digit unique code derived from account UID + name + gender
+  const seedStr = `${uidSeed}|${chosenName.toLowerCase()}|${gender}`;
+  let hash = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash ^= seedStr.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const unique4 = String((Math.abs(hash) % 9000) + 1000);
+  const playerCode = `${gTag}-${unique4}`;
+  const fixedDisplayName = `${firstWord}-${playerCode}`.slice(0, 40);
+
+  return {
+    chosenName,
+    gender,
+    playerCode,
+    fixedDisplayName,
+  };
+}
 
 export interface VehicleSpec {
   id: VehicleId;
@@ -116,6 +153,9 @@ export const PAINT_SWATCHES: { name: string; hex: string; founderOnly?: boolean 
 export interface PlayerProfile {
   uid: string;
   displayName: string;
+  gender?: PlayerGender;
+  playerCode?: string;
+  identityLocked?: boolean;
   photoURL?: string;
   cash: number;
   score: number;
@@ -297,6 +337,8 @@ export interface RemotePlayerState {
   id: string;
   name: string;
   playerNumber?: number;
+  gender?: PlayerGender;
+  identityLocked?: boolean;
   x: number;
   y: number;
   angle: number;
@@ -397,6 +439,7 @@ export interface TaskProgressStats {
 export interface GameHudSnapshot {
   phase: 'TITLE' | 'PLAYING' | 'PAUSED' | 'BUSTED';
   playerTag: string;
+  gender: PlayerGender;
   cash: number;
   sessionCash: number;
   score: number;
@@ -471,6 +514,8 @@ export interface ServerToClientMessage {
 export interface ClientToServerMessage {
   type: 'player:join' | 'player:update' | 'fx:shot' | 'fx:takedown' | 'event:announce' | 'ping';
   name?: string;
+  gender?: PlayerGender;
+  identityLocked?: boolean;
   x?: number;
   y?: number;
   angle?: number;

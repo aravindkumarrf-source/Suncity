@@ -36,6 +36,7 @@ import {
   VEHICLE_SPECS,
   type GameLicense,
   type LicenseEdition,
+  type PlayerGender,
   type PlayerProfile,
   type RunSessionRecord,
   type SaleOrder,
@@ -121,6 +122,9 @@ interface WebsiteSectionsProps {
   localCash: number;
   selectedVehicle: VehicleId;
   selectedPaint: string;
+  playerGender: PlayerGender;
+  activeDriverName: string;
+  isIdentityLocked: boolean;
   unlockedVehicles: VehicleId[];
   leaderboard: PlayerProfile[];
   leaderboardLoading: boolean;
@@ -174,6 +178,9 @@ export function WebsiteSections({
   localCash,
   selectedVehicle,
   selectedPaint,
+  playerGender,
+  activeDriverName,
+  isIdentityLocked,
   unlockedVehicles,
   leaderboard,
   leaderboardLoading,
@@ -1137,6 +1144,33 @@ export function WebsiteSections({
                   })}
                 </div>
               </div>
+
+              {/* Locked Permanent Player ID (Read-Only) */}
+              <div className="pt-3 border-t border-white/8">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="text-xs text-[#9AA7B8]">Permanent Player ID</span>
+                  <span className="inline-flex items-center gap-1 text-[11px] text-[#34D399]">
+                    <Lock className="w-3 h-3" />
+                    {isIdentityLocked ? 'Locked · Fixed' : 'Set on Sign-In'}
+                  </span>
+                </div>
+                <div className="rounded-md bg-[#0B0F14] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+                  <span className="font-mono-num text-xs font-semibold text-[#F1F5F9] truncate">
+                    {activeDriverName}
+                  </span>
+                  <span
+                    className={`text-xs font-semibold shrink-0 ${
+                      playerGender === 'female' ? 'text-[#F472B6]' : 'text-[#38BDF8]'
+                    }`}
+                  >
+                    {isIdentityLocked
+                      ? playerGender === 'female'
+                        ? 'Female ♀'
+                        : 'Male ♂'
+                      : 'Pending'}
+                  </span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1478,6 +1512,15 @@ export function WebsiteSections({
                           <td className="py-3 px-4 font-medium text-[#F1F5F9] max-w-[200px]">
                             <div className="flex items-center gap-1.5 min-w-0">
                               <span className="truncate">{row.displayName}</span>
+                              {row.gender && (
+                                <span
+                                  className={`text-xs shrink-0 ${
+                                    row.gender === 'female' ? 'text-[#F472B6]' : 'text-[#38BDF8]'
+                                  }`}
+                                >
+                                  {row.gender === 'female' ? '♀' : '♂'}
+                                </span>
+                              )}
                               {isMe && isFullOwned && (
                                 <span
                                   title="Founding Owner"

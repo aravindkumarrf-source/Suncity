@@ -106,8 +106,8 @@ export function GameHud({
           {/* Always-Visible Player Identity (#Number) & Health Level (Phone + Desktop) */}
           <div className="bg-[#0B0F14]/86 border border-white/14 backdrop-blur-sm rounded-md px-3 py-2 space-y-1.5">
             <div className="flex items-center justify-between gap-2 text-[11px]">
-              <span className="font-semibold text-[#F1F5F9] truncate max-w-[140px]">
-                {hud.playerTag}
+              <span className="font-semibold text-[#F1F5F9] truncate max-w-[155px]">
+                {hud.playerTag} {hud.gender === 'female' ? '♀' : '♂'}
               </span>
               <span
                 className={`font-mono-num font-bold shrink-0 ${
@@ -576,6 +576,12 @@ export function GameHud({
                 >
                   {hud.cameraMode === 'rotate' ? 'Rotate (Heading-Up)' : 'Fixed (North-Up)'}
                 </button>
+              </div>
+              <div className="flex justify-between items-center pt-1">
+                <span>Fixed ID</span>
+                <span className="font-mono-num text-xs text-[#F1F5F9]">
+                  {hud.playerTag} {hud.gender === 'female' ? '♀' : '♂'}
+                </span>
               </div>
             </div>
 

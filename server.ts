@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import type { ClientToServerMessage, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
+import type { ClientToServerMessage, PlayerGender, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
 
 const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
@@ -39,6 +39,10 @@ function sanitizePaint(value: unknown): string {
   return '#C83E2B';
 }
 
+function sanitizeGender(value: unknown): PlayerGender {
+  return value === 'female' ? 'female' : 'male';
+}
+
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
@@ -67,6 +71,7 @@ async function startServer() {
         id: p.id,
         name: p.name,
         playerNumber: p.playerNumber,
+        gender: p.gender ?? 'male',
         health: p.health,
         wanted: p.wanted,
         vehicleType: p.vehicleType,
@@ -133,12 +138,15 @@ async function startServer() {
 
       if (parsed.type === 'player:join') {
         const assignedNum = socketToPlayerNum.get(ws) ?? nextPlayerNumber++;
-        const cleanName = sanitizeString(parsed.name, 28, 'Driver');
-        const displayTag = `${cleanName} #${assignedNum}`;
+        const cleanName = sanitizeString(parsed.name, 40, 'Driver');
+        const isLocked = Boolean(parsed.identityLocked);
+        const displayTag = isLocked ? cleanName : `${cleanName} #${assignedNum}`;
         const playerState: RemotePlayerState = {
           id,
           name: cleanName,
           playerNumber: assignedNum,
+          gender: sanitizeGender(parsed.gender),
+          identityLocked: isLocked,
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, 1020),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, 1280),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, 0),
@@ -178,8 +186,10 @@ async function startServer() {
         if (!current) return;
         const next: RemotePlayerState = {
           id,
-          name: sanitizeString(parsed.name, 28, current.name),
+          name: current.identityLocked ? current.name : sanitizeString(parsed.name, 40, current.name),
           playerNumber: current.playerNumber,
+          gender: current.identityLocked ? (current.gender ?? 'male') : (parsed.gender ? sanitizeGender(parsed.gender) : (current.gender ?? 'male')),
+          identityLocked: current.identityLocked || Boolean(parsed.identityLocked),
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),

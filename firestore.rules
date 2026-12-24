@@ -85,6 +85,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'uid',
           'displayName',
+          'gender',
+          'playerCode',
+          'identityLocked',
           'photoURL',
           'cash',
           'score',
@@ -104,6 +107,9 @@ service cloud.firestore {
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 40
+        && (!('gender' in data) || (data.gender is string && data.gender in ['male', 'female']))
+        && (!('playerCode' in data) || (data.playerCode is string && data.playerCode.size() >= 4 && data.playerCode.size() <= 16 && data.playerCode.matches('^[A-Z0-9\\-]+$')))
+        && (!('identityLocked' in data) || data.identityLocked is bool)
         && isValidPhotoUrl(data)
         && data.cash is number && data.cash >= 0 && data.cash <= 99999999
         && data.score is number && data.score >= 0 && data.score <= 99999999
@@ -129,6 +135,41 @@ service cloud.firestore {
         && data.email.size() <= 200
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerIdentity(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'chosenName',
+          'gender',
+          'fixedDisplayName',
+          'playerCode',
+          'lockedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'chosenName',
+          'gender',
+          'fixedDisplayName',
+          'playerCode',
+          'lockedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.chosenName is string
+        && data.chosenName.size() >= 2
+        && data.chosenName.size() <= 24
+        && data.gender is string
+        && data.gender in ['male', 'female']
+        && data.fixedDisplayName is string
+        && data.fixedDisplayName.size() >= 5
+        && data.fixedDisplayName.size() <= 40
+        && data.playerCode is string
+        && data.playerCode.size() >= 4
+        && data.playerCode.size() <= 16
+        && data.playerCode.matches('^[A-Z0-9\\-]+$')
+        && data.lockedAt is timestamp;
     }
 
     function isValidDailyFreePlay(data, userId) {
@@ -340,6 +381,7 @@ service cloud.firestore {
         && isValidId(userId)
         && isOwner(userId)
         && isValidPlayerProfile(incoming())
+        && (!('identityLocked' in incoming()) || incoming().identityLocked == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
@@ -351,9 +393,21 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Sync game progress & stats
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'displayName',
+          // Action: One-time permanent identity lock (name, gender, unique date-based code — immutable forever after)
+          ((!('identityLocked' in existing()) || existing().identityLocked != true)
+            && incoming().identityLocked == true
+            && ('gender' in incoming())
+            && ('playerCode' in incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'gender',
+              'playerCode',
+              'identityLocked',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/players/$(userId)/private/identity))
+          // Action: Sync game progress & stats (never touches locked identity fields)
+          || incoming().diff(existing()).affectedKeys().hasOnly([
             'photoURL',
             'cash',
             'score',
@@ -387,7 +441,7 @@ service cloud.firestore {
       // ---- Strictly Isolated Private Account PII, Free Play Quota & Owner-Activated License ----
       match /private/{docId} {
         allow get: if isValidId(userId)
-          && ((isOwner(userId) && (docId == 'account' || docId == 'license' || docId == 'freePlay'))
+          && ((isOwner(userId) && (docId == 'account' || docId == 'identity' || docId == 'license' || docId == 'freePlay'))
               || (isStoreOwner() && docId == 'license'));
         allow list: if false;
 
@@ -399,6 +453,12 @@ service cloud.firestore {
               && isValidPrivateAccount(incoming())
               && incoming().createdAt == request.time
               && incoming().updatedAt == request.time)
+            || (docId == 'identity'
+              && isVerified()
+              && isOwner(userId)
+              && isValidPlayerIdentity(incoming(), userId)
+              && incoming().lockedAt == request.time
+              && exists(/databases/$(database)/documents/players/$(userId)))
             || (docId == 'freePlay'
               && isVerified()
               && isOwner(userId)
