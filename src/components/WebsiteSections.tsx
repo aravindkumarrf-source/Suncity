@@ -891,10 +891,10 @@ export function WebsiteSections({
                 <div>
                   <div className="flex justify-between text-[#9AA7B8] mb-1">
                     <span>Top Speed</span>
-                    <span className="font-mono-num text-[#F1F5F9]">{Math.round(activeSpec.maxSpeed * 0.24)} mph</span>
+                    <span className="font-mono-num text-[#F1F5F9]">{Math.round(activeSpec.maxSpeed * 0.34)} mph</span>
                   </div>
                   <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-[#E85D2A]" style={{ width: `${(activeSpec.maxSpeed / 640) * 100}%` }} />
+                    <div className="h-full bg-[#E85D2A]" style={{ width: `${(activeSpec.maxSpeed / 425) * 100}%` }} />
                   </div>
                 </div>
                 <div>
@@ -968,7 +968,7 @@ export function WebsiteSections({
                     <div className="flex items-center gap-2 text-xs text-[#9AA7B8]">
                       <span>{spec.classLabel}</span>
                       <span aria-hidden="true">·</span>
-                      <span className="tabular-nums">{Math.round(spec.maxSpeed * 0.24)} mph</span>
+                      <span className="tabular-nums">{Math.round(spec.maxSpeed * 0.34)} mph</span>
                       <span aria-hidden="true">·</span>
                       <span className="tabular-nums">{spec.maxHealth} HP</span>
                     </div>

@@ -17,6 +17,7 @@ import { InputManager, type GamepadDiagnostics } from './inputManager';
 import {
   VEHICLE_SPECS,
   getDistrictName,
+  type CameraMode,
   type ClientToServerMessage,
   type ControlUsed,
   type GameHudSnapshot,
@@ -291,6 +292,8 @@ export class SunlineEngine {
   // Camera
   private camX = 1020;
   private camY = 1280;
+  private camAngle = 0;
+  private cameraMode: CameraMode = 'rotate';
   private shake = 0;
 
   // World entities
@@ -387,6 +390,17 @@ export class SunlineEngine {
     this.timeOfDay = t;
   }
 
+  public setCameraMode(mode: CameraMode) {
+    this.cameraMode = mode;
+    this.pushHud();
+  }
+
+  public toggleCameraMode(): CameraMode {
+    this.cameraMode = this.cameraMode === 'rotate' ? 'fixed' : 'rotate';
+    this.pushHud();
+    return this.cameraMode;
+  }
+
   public seedTaskStats(stats: { driftPoints: number; takedowns: number; topSpeedMph: number }) {
     this.totalDriftPoints = Math.max(this.totalDriftPoints, stats.driftPoints);
     this.totalTakedowns = Math.max(this.totalTakedowns, stats.takedowns);
@@ -429,6 +443,7 @@ export class SunlineEngine {
       this.resetRun();
     }
     this.sessionStartSec = this.timeSec;
+    this.camAngle = this.cameraMode === 'rotate' ? this.playerAngle + Math.PI / 2 : 0;
     this.emitAlert('Follow the golden marker to grab the vault drop.');
     this.pushHud();
   }
@@ -955,6 +970,7 @@ export class SunlineEngine {
       const targetY = 1220 + Math.sin(this.timeSec * 0.11) * 180;
       this.camX += (targetX - this.camX) * dt * 1.4;
       this.camY += (targetY - this.camY) * dt * 1.4;
+      this.camAngle += normalizeAngle(0 - this.camAngle) * Math.min(1, dt * 4);
       this.audio.updateLoop(0, false, false, 0, false, this.timeSec);
       return;
     }
@@ -1054,36 +1070,44 @@ export class SunlineEngine {
         this.nitro = Math.min(100, this.nitro + dt * 7);
       }
 
-      const maxSpd = spec.maxSpeed * (isBoosting ? 1.32 : 1);
-      const accelForce = spec.accel * (isBoosting ? 1.48 : 1);
+      const maxSpd = spec.maxSpeed * (isBoosting ? 1.22 : 1);
+      const accelForce = spec.accel * (isBoosting ? 1.3 : 1);
 
       if (throttleInput > 0.05) {
-        fwdSpeed += throttleInput * accelForce * dt;
+        // Progressive acceleration: smooth launch, gentler pull near top speed
+        const speedFactor = Math.max(0.32, 1 - (Math.max(0, fwdSpeed) / maxSpd) * 0.62);
+        fwdSpeed += throttleInput * accelForce * speedFactor * dt;
       } else if (throttleInput < -0.05) {
         if (fwdSpeed > 40) {
-          fwdSpeed += throttleInput * accelForce * 1.4 * dt; // brake hard
+          fwdSpeed += throttleInput * accelForce * 1.65 * dt; // firm, controlled braking
         } else {
-          fwdSpeed += throttleInput * accelForce * 0.58 * dt; // reverse
+          fwdSpeed += throttleInput * accelForce * 0.52 * dt; // gentle reverse
         }
       } else {
-        fwdSpeed *= Math.pow(0.28, dt);
+        // Natural rolling coast-down when letting off the gas
+        fwdSpeed *= Math.pow(0.18, dt);
       }
 
       if (inp.drift) {
-        fwdSpeed *= Math.pow(0.55, dt);
+        fwdSpeed *= Math.pow(0.5, dt);
+      } else if (Math.abs(steerInput) > 0.35 && fwdSpeed > 150) {
+        // Subtle automatic slowdown on tight turns so cars stay planted
+        fwdSpeed *= Math.pow(0.72, dt * Math.abs(steerInput));
       }
 
-      fwdSpeed = Math.max(-spec.maxSpeed * 0.42, Math.min(maxSpd, fwdSpeed));
+      fwdSpeed = Math.max(-spec.maxSpeed * 0.36, Math.min(maxSpd, fwdSpeed));
 
-      // Responsive steering scaled by velocity
-      const steerAuthority = Math.min(1, Math.abs(fwdSpeed) / 95);
+      // Speed-sensitive steering: snappy at low speed, calmer at high speed
+      const steerAuthority = Math.min(1, Math.abs(fwdSpeed) / 75);
+      const speedNorm = Math.min(1, Math.abs(fwdSpeed) / Math.max(1, spec.maxSpeed));
+      const highSpeedSoften = 1 - speedNorm * 0.36;
       const dirSign = fwdSpeed >= -5 ? 1 : -1;
-      const turnRate = spec.handling * (inp.drift ? 1.32 : 1);
+      const turnRate = spec.handling * highSpeedSoften * (inp.drift ? 1.26 : 1);
       v.angle += steerInput * turnRate * steerAuthority * dirSign * dt;
 
-      // Lateral tire grip (drifting lets the tail kick out smoothly!)
-      const grip = inp.drift ? 0.72 : Math.pow(1 - spec.driftGrip, dt * 8);
-      latSpeed *= inp.drift ? Math.pow(0.26, dt) : grip;
+      // Lateral tire grip (planted when cruising, smooth tail-out when drifting)
+      const grip = inp.drift ? 0.72 : Math.pow(1 - spec.driftGrip, dt * 11);
+      latSpeed *= inp.drift ? Math.pow(0.28, dt) : grip;
 
       const nfX = Math.cos(v.angle);
       const nfY = Math.sin(v.angle);
@@ -1191,13 +1215,15 @@ export class SunlineEngine {
       this.playerX = v.x;
       this.playerY = v.y;
       this.playerAngle = v.angle;
-      const curMph = Math.round(Math.hypot(v.vx, v.vy) * 0.24);
+      const curMph = Math.round(Math.hypot(v.vx, v.vy) * 0.34);
       if (curMph > this.peakSpeedMph) this.peakSpeedMph = curMph;
       speedRatio = Math.hypot(v.vx, v.vy) / spec.maxSpeed;
     } else {
-      // On-foot movement
-      let mx = inp.moveX;
-      let my = inp.moveY;
+      // On-foot movement (screen-relative so Up/Left/Right/Down match rotated map)
+      const cosC = Math.cos(this.camAngle);
+      const sinC = Math.sin(this.camAngle);
+      let mx = inp.moveX * cosC - inp.moveY * sinC;
+      let my = inp.moveX * sinC + inp.moveY * cosC;
       const len = Math.hypot(mx, my);
       if (len > 1) {
         mx /= len;
@@ -1222,13 +1248,21 @@ export class SunlineEngine {
     // Aiming (Rotatable Touch Aim Stick / Right Analog Stick OR Mouse OR Movement Direction)
     this.isAimingSightActive = inp.hasStickAim || inp.fire;
     if (inp.hasStickAim) {
-      this.playerAimAngle = Math.atan2(inp.aimY, inp.aimX);
+      const cosC = Math.cos(this.camAngle);
+      const sinC = Math.sin(this.camAngle);
+      const worldAimX = inp.aimX * cosC - inp.aimY * sinC;
+      const worldAimY = inp.aimX * sinC + inp.aimY * cosC;
+      this.playerAimAngle = Math.atan2(worldAimY, worldAimX);
       this.lastManualAimAngle = this.playerAimAngle;
     } else if (inp.mouseMovedRecently) {
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const worldMouseX = inp.mouseScreenX - w / 2 + this.camX;
-      const worldMouseY = inp.mouseScreenY - h / 2 + this.camY;
+      const dx = inp.mouseScreenX - w / 2;
+      const dy = inp.mouseScreenY - h / 2;
+      const cosC = Math.cos(this.camAngle);
+      const sinC = Math.sin(this.camAngle);
+      const worldMouseX = this.camX + dx * cosC - dy * sinC;
+      const worldMouseY = this.camY + dx * sinC + dy * cosC;
       this.playerAimAngle = Math.atan2(worldMouseY - this.playerY, worldMouseX - this.playerX);
       this.lastManualAimAngle = null;
     } else if (inp.fire && this.lastManualAimAngle !== null) {
@@ -1463,11 +1497,21 @@ export class SunlineEngine {
       if (p.life <= 0) this.particles.splice(i, 1);
     }
 
-    // Smooth camera follow with velocity look-ahead
+    // Smooth camera follow with velocity look-ahead & optional heading-up rotation
     const lookX = this.currentVehicle ? this.currentVehicle.vx * 0.22 : 0;
     const lookY = this.currentVehicle ? this.currentVehicle.vy * 0.22 : 0;
     this.camX += (this.playerX + lookX - this.camX) * Math.min(1, dt * 6.5);
     this.camY += (this.playerY + lookY - this.camY) * Math.min(1, dt * 6.5);
+
+    if (this.cameraMode === 'rotate') {
+      if (this.currentVehicle) {
+        const targetCamAngle = this.playerAngle + Math.PI / 2;
+        this.camAngle += normalizeAngle(targetCamAngle - this.camAngle) * Math.min(1, dt * 5.2);
+      }
+      // On foot in rotate mode, hold heading steady so strafing & 360° aiming feel natural
+    } else {
+      this.camAngle += normalizeAngle(0 - this.camAngle) * Math.min(1, dt * 7);
+    }
 
     // Update audio engine
     this.playerIsBoosting = isBoosting;
@@ -1522,7 +1566,7 @@ export class SunlineEngine {
           const diff = normalizeAngle(desiredAngle - v.angle);
           v.angle += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
 
-          const targetSpd = 240 + this.wanted * 44;
+          const targetSpd = 165 + this.wanted * 30;
           v.vx = Math.cos(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
           v.vy = Math.sin(v.angle) * (dist > 78 ? targetSpd : targetSpd * 0.45);
           v.x += v.vx * dt;
@@ -1899,7 +1943,7 @@ export class SunlineEngine {
       maxHealth: this.playerMaxHealth,
       armor: Math.round(this.playerArmor),
       nitro: Math.round(this.nitro),
-      speedMph: Math.round(speedPx * 0.24),
+      speedMph: Math.round(speedPx * 0.34),
       wanted: this.wanted,
       escapeTimer: Math.max(0, Math.round(this.escapeTimer)),
       inVehicle: Boolean(this.currentVehicle),
@@ -1926,6 +1970,7 @@ export class SunlineEngine {
       bustedReason: this.bustedReason,
       bustedByPlayer: this.bustedByPlayer,
       timeOfDay: this.timeOfDay,
+      cameraMode: this.cameraMode,
       muted: this.audio.isMuted(),
       taskStats: {
         heists: this.heistsCompleted,
@@ -1950,7 +1995,11 @@ export class SunlineEngine {
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
 
     ctx.save();
-    ctx.translate(Math.round(w / 2 - this.camX + sx), Math.round(h / 2 - this.camY + sy));
+    ctx.translate(Math.round(w / 2 + sx), Math.round(h / 2 + sy));
+    if (Math.abs(this.camAngle) > 0.0001) {
+      ctx.rotate(-this.camAngle);
+    }
+    ctx.translate(-this.camX, -this.camY);
 
     // Base coastal ground
     ctx.fillStyle = pal.ground;
@@ -2120,12 +2169,15 @@ export class SunlineEngine {
       } else {
         this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, '#38BDF8', rp.ra);
       }
-      // Crisp floating player tag (Gold Founder Crest for lifetime owners)
+      // Crisp floating player tag (kept upright regardless of camera rotation)
+      ctx.save();
+      ctx.translate(rp.rx, rp.ry);
+      if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
       ctx.font = '600 11px Manrope, sans-serif';
       const label = rp.isFounder ? `★ ${rp.name}` : rp.name;
       const tw = ctx.measureText(label).width;
-      const tagX = rp.rx - tw / 2 - 6;
-      const tagY = rp.ry - 42;
+      const tagX = -tw / 2 - 6;
+      const tagY = -42;
       ctx.fillStyle = rp.isFounder ? 'rgba(18, 16, 10, 0.9)' : 'rgba(11, 15, 20, 0.78)';
       ctx.fillRect(tagX, tagY, tw + 12, 18);
       if (rp.isFounder) {
@@ -2135,7 +2187,8 @@ export class SunlineEngine {
       }
       ctx.fillStyle = rp.isFounder ? '#F3DF9A' : '#F1F5F9';
       ctx.textAlign = 'center';
-      ctx.fillText(label, rp.rx, rp.ry - 29);
+      ctx.fillText(label, 0, -29);
+      ctx.restore();
     }
 
     // AI Rival Bot Players (clearly labeled [BOT])
@@ -2166,12 +2219,15 @@ export class SunlineEngine {
         this.drawPunchArc(ctx, bot.x, bot.y, bot.punchAngle, bot.punchAnim / 0.22, '#F87171');
       }
 
-      // Floating [BOT] nameplate
+      // Floating [BOT] nameplate + HP bar (kept upright regardless of camera rotation)
+      ctx.save();
+      ctx.translate(bot.x, bot.y);
+      if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
       ctx.font = '700 10px Manrope, sans-serif';
       const label = bot.name;
       const tw = ctx.measureText(label).width;
-      const tagX = bot.x - tw / 2 - 5;
-      const tagY = bot.y - 38;
+      const tagX = -tw / 2 - 5;
+      const tagY = -38;
       ctx.fillStyle = bot.hostile ? 'rgba(69, 10, 10, 0.92)' : 'rgba(15, 23, 42, 0.82)';
       ctx.fillRect(tagX, tagY, tw + 10, 15);
       ctx.strokeStyle = bot.hostile ? 'rgba(239, 68, 68, 0.9)' : 'rgba(148, 163, 184, 0.55)';
@@ -2179,17 +2235,18 @@ export class SunlineEngine {
       ctx.strokeRect(tagX, tagY, tw + 10, 15);
       ctx.fillStyle = bot.hostile ? '#FCA5A5' : '#E2E8F0';
       ctx.textAlign = 'center';
-      ctx.fillText(label, bot.x, bot.y - 27);
+      ctx.fillText(label, 0, -27);
 
       // Compact HP bar when damaged or hostile
       if (bot.hostile || bot.health < bot.maxHealth) {
         const bw = 32;
         const hpRatio = Math.max(0, bot.health / bot.maxHealth);
         ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
-        ctx.fillRect(bot.x - bw / 2, bot.y - 21, bw, 4);
+        ctx.fillRect(-bw / 2, -21, bw, 4);
         ctx.fillStyle = bot.hostile ? '#EF4444' : '#F59E0B';
-        ctx.fillRect(bot.x - bw / 2, bot.y - 21, bw * hpRatio, 4);
+        ctx.fillRect(-bw / 2, -21, bw * hpRatio, 4);
       }
+      ctx.restore();
     }
 
     // All Vehicles
@@ -2344,12 +2401,16 @@ export class SunlineEngine {
       const alpha = Math.max(0, p.life / p.maxLife);
       ctx.globalAlpha = alpha;
       if (p.kind === 'text' && p.text) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
         ctx.font = '700 15px Barlow Condensed, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#0B0F14';
-        ctx.fillText(p.text, p.x + 1, p.y + 1);
+        ctx.fillText(p.text, 1, 1);
         ctx.fillStyle = p.color;
-        ctx.fillText(p.text, p.x, p.y);
+        ctx.fillText(p.text, 0, 0);
+        ctx.restore();
       } else {
         ctx.fillStyle = p.color;
         ctx.beginPath();
@@ -2580,8 +2641,21 @@ export class SunlineEngine {
     mctx.clearRect(0, 0, mw, mh);
     mctx.fillStyle = '#142B36';
     mctx.fillRect(0, 0, mw, mh);
+
+    mctx.save();
+    if (this.cameraMode === 'rotate' && Math.abs(this.camAngle) > 0.0001) {
+      // Center on player, slightly zoomed, and rotate to match heading-up view
+      const zoom = 1.65;
+      mctx.translate(mw / 2, mh / 2);
+      mctx.rotate(-this.camAngle);
+      mctx.scale(zoom, zoom);
+      mctx.translate(-this.playerX * scaleX, -this.playerY * scaleY);
+    }
+
+    mctx.fillStyle = '#142B36';
+    mctx.fillRect(-mw, -mh, mw * 3, mh * 3);
     mctx.fillStyle = '#212A34';
-    mctx.fillRect(225 * scaleX, 0, mw, mh);
+    mctx.fillRect(225 * scaleX, 0, (WORLD_WIDTH - 225) * scaleX, mh);
 
     // Roads
     mctx.strokeStyle = '#3B4654';
@@ -2626,7 +2700,7 @@ export class SunlineEngine {
       }
     }
 
-    // AI Bot rivals (amber/purple calm, red when hostile)
+    // AI Bot rivals (purple calm, red when hostile)
     for (const bot of this.bots) {
       if (bot.respawnTimer > 0) continue;
       mctx.fillStyle = bot.hostile ? '#EF4444' : '#C084FC';
@@ -2655,5 +2729,23 @@ export class SunlineEngine {
     mctx.closePath();
     mctx.fill();
     mctx.restore();
+
+    mctx.restore();
+
+    // North indicator on rotating minimap
+    if (this.cameraMode === 'rotate' && Math.abs(this.camAngle) > 0.0001) {
+      const r = Math.min(mw, mh) / 2 - 12;
+      const nx = mw / 2 + Math.sin(-this.camAngle) * r;
+      const ny = mh / 2 - Math.cos(-this.camAngle) * r;
+      mctx.fillStyle = '#EF4444';
+      mctx.beginPath();
+      mctx.arc(nx, ny, 7, 0, Math.PI * 2);
+      mctx.fill();
+      mctx.fillStyle = '#FFFFFF';
+      mctx.font = '700 8px Manrope, sans-serif';
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      mctx.fillText('N', nx, ny + 0.5);
+    }
   }
 }

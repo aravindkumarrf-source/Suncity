@@ -2,6 +2,7 @@ export type VehicleId = 'coupe' | 'muscle' | 'interceptor' | 'supercar' | 'roads
 export type ControlMode = 'auto' | 'keyboard' | 'joystick' | 'touch';
 export type ControlUsed = 'keyboard' | 'joystick' | 'touch';
 export type TimeOfDay = 'golden' | 'daylight' | 'dusk';
+export type CameraMode = 'rotate' | 'fixed';
 
 export interface VehicleSpec {
   id: VehicleId;
@@ -25,10 +26,10 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     name: 'Solstice GT',
     classLabel: 'Sports Coupe',
     price: 0,
-    maxSpeed: 470,
-    accel: 420,
-    handling: 3.1,
-    driftGrip: 0.92,
+    maxSpeed: 315,
+    accel: 265,
+    handling: 2.8,
+    driftGrip: 0.94,
     maxHealth: 100,
     width: 28,
     length: 54,
@@ -40,10 +41,10 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     name: 'Vanguard V8',
     classLabel: 'Muscle Classic',
     price: 12000,
-    maxSpeed: 505,
-    accel: 480,
-    handling: 2.75,
-    driftGrip: 0.88,
+    maxSpeed: 340,
+    accel: 295,
+    handling: 2.5,
+    driftGrip: 0.91,
     maxHealth: 125,
     width: 30,
     length: 58,
@@ -55,10 +56,10 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     name: 'Mira Spyder',
     classLabel: 'Open Roadster',
     price: 24000,
-    maxSpeed: 530,
-    accel: 515,
-    handling: 3.45,
-    driftGrip: 0.93,
+    maxSpeed: 355,
+    accel: 320,
+    handling: 3.05,
+    driftGrip: 0.95,
     maxHealth: 90,
     width: 27,
     length: 50,
@@ -70,10 +71,10 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     name: 'Coastline Interceptor',
     classLabel: 'Pursuit Sedan',
     price: 40000,
-    maxSpeed: 560,
-    accel: 505,
-    handling: 3.05,
-    driftGrip: 0.94,
+    maxSpeed: 375,
+    accel: 315,
+    handling: 2.75,
+    driftGrip: 0.95,
     maxHealth: 165,
     width: 30,
     length: 58,
@@ -85,10 +86,10 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     name: 'Helios Apex',
     classLabel: 'Hyper Coupe',
     price: 75000,
-    maxSpeed: 640,
-    accel: 610,
-    handling: 3.55,
-    driftGrip: 0.95,
+    maxSpeed: 425,
+    accel: 380,
+    handling: 3.1,
+    driftGrip: 0.96,
     maxHealth: 115,
     width: 30,
     length: 56,
@@ -398,6 +399,7 @@ export interface GameHudSnapshot {
   bustedReason: string;
   bustedByPlayer: boolean;
   timeOfDay: TimeOfDay;
+  cameraMode: CameraMode;
   muted: boolean;
   taskStats: TaskProgressStats;
 }

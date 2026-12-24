@@ -91,6 +91,7 @@ const INITIAL_HUD: GameHudSnapshot = {
   bustedReason: '',
   bustedByPlayer: false,
   timeOfDay: 'golden',
+  cameraMode: 'rotate',
   muted: false,
   taskStats: {
     heists: 0,
@@ -562,6 +563,14 @@ function MainApp() {
 
     engineRef.current = engine;
     engine.seedTaskStats(extraStatsRef.current);
+    try {
+      const savedCam = window.localStorage.getItem('sunline_camera_mode');
+      if (savedCam === 'fixed' || savedCam === 'rotate') {
+        engine.setCameraMode(savedCam);
+      }
+    } catch {
+      // Ignore storage restrictions
+    }
     engine.start();
 
     // Auto-enable touch joystick on touch-capable small viewports
@@ -836,6 +845,17 @@ function MainApp() {
     engineRef.current?.setTimeOfDay(next);
   };
 
+  const handleToggleCameraMode = () => {
+    const next = engineRef.current?.toggleCameraMode();
+    if (next) {
+      try {
+        window.localStorage.setItem('sunline_camera_mode', next);
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+  };
+
   const handleToggleMute = () => {
     engineRef.current?.toggleMute();
   };
@@ -910,6 +930,7 @@ function MainApp() {
             dailyLimit={DAILY_TAKEDOWN_LIMIT}
             resetInText={resetInText}
             onToggleVirtualJoystick={() => setShowVirtualJoystick((v) => !v)}
+            onToggleCameraMode={handleToggleCameraMode}
             onToggleMute={handleToggleMute}
             onCycleTime={handleCycleTime}
             onPause={() => engineRef.current?.pauseGame()}

@@ -1,6 +1,7 @@
 import {
   CarFront,
   Check,
+  Compass,
   Gamepad2,
   Home,
   ListChecks,
@@ -29,6 +30,7 @@ interface GameHudProps {
   dailyLimit: number;
   resetInText: string;
   onToggleVirtualJoystick: () => void;
+  onToggleCameraMode: () => void;
   onToggleMute: () => void;
   onCycleTime: (next: TimeOfDay) => void;
   onPause: () => void;
@@ -55,6 +57,7 @@ export function GameHud({
   dailyLimit,
   resetInText,
   onToggleVirtualJoystick,
+  onToggleCameraMode,
   onToggleMute,
   onCycleTime,
   onPause,
@@ -223,6 +226,23 @@ export function GameHud({
             >
               <Gamepad2 className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Joystick</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleCameraMode}
+              title={
+                hud.cameraMode === 'rotate'
+                  ? 'Camera: Rotating map (click to fix North-Up)'
+                  : 'Camera: Fixed North-Up (click to rotate with steering)'
+              }
+              className={`h-9 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                hud.cameraMode === 'rotate'
+                  ? 'bg-[#D4AF37]/20 border-[#D4AF37]/60 text-[#F3DF9A] hover:bg-[#D4AF37]/30'
+                  : 'bg-[#0B0F14]/80 border-white/15 text-[#E2E8F0] hover:bg-[#18212D]'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{hud.cameraMode === 'rotate' ? 'Cam: Rotate' : 'Cam: Fixed'}</span>
             </button>
             <button
               type="button"
@@ -420,6 +440,16 @@ export function GameHud({
               <div className="flex justify-between">
                 <span>Hand Fight (Punch)</span>
                 <span className="font-mono-num text-[#F1F5F9]">Q or H / Punch Btn / R3</span>
+              </div>
+              <div className="flex justify-between items-center pt-1">
+                <span>Map Camera</span>
+                <button
+                  type="button"
+                  onClick={onToggleCameraMode}
+                  className="font-mono-num text-xs px-2.5 py-1 rounded bg-[#18212D] hover:bg-[#243245] border border-white/15 text-[#F3DF9A] transition-colors"
+                >
+                  {hud.cameraMode === 'rotate' ? 'Rotate (Heading-Up)' : 'Fixed (North-Up)'}
+                </button>
               </div>
             </div>
 
