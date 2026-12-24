@@ -93,6 +93,7 @@ const INITIAL_HUD: GameHudSnapshot = {
   timeOfDay: 'golden',
   cameraMode: 'rotate',
   muted: false,
+  policeStop: null,
   taskStats: {
     heists: 0,
     driftPoints: 0,
@@ -939,6 +940,9 @@ function MainApp() {
               if (!isDailyLocked) engineRef.current?.resetRun();
             }}
             onExitToSite={handleExitToSite}
+            onPayPoliceFine={() => engineRef.current?.payPoliceFine()}
+            onSurrenderPolice={() => engineRef.current?.surrenderToPolice()}
+            onRefusePolice={() => engineRef.current?.refusePoliceStop()}
             claimedTaskIds={claimedTaskIds}
             onClaimTask={handleClaimTask}
           />

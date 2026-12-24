@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  ShieldAlert,
   Star,
   Sun,
   Moon,
@@ -37,6 +38,9 @@ interface GameHudProps {
   onResume: () => void;
   onRespawn: () => void;
   onExitToSite: () => void;
+  onPayPoliceFine: () => void;
+  onSurrenderPolice: () => void;
+  onRefusePolice: () => void;
   claimedTaskIds: string[];
   onClaimTask: (taskId: string) => void;
 }
@@ -64,6 +68,9 @@ export function GameHud({
   onResume,
   onRespawn,
   onExitToSite,
+  onPayPoliceFine,
+  onSurrenderPolice,
+  onRefusePolice,
   claimedTaskIds,
   onClaimTask,
 }: GameHudProps) {
@@ -147,9 +154,9 @@ export function GameHud({
           )}
         </div>
 
-        {/* Center Alerts & Drift Combo */}
+        {/* Center Alerts, Police Stop Prompt & Drift Combo */}
         <div className="hidden md:flex flex-col items-center gap-1.5 pt-1 text-center">
-          {hud.alertText && (
+          {hud.alertText && !hud.policeStop?.active && (
             <div className="bg-[#0B0F14]/85 border border-white/15 px-4 py-1.5 rounded-md text-sm font-medium text-[#F1F5F9]">
               {hud.alertText}
             </div>
@@ -404,6 +411,61 @@ export function GameHud({
           <div className="text-[11px] text-[#9AA7B8] mt-1 truncate max-w-[160px]">{hud.vehicleName}</div>
         </div>
       </div>
+
+      {/* SCPD Officer On-Foot Confrontation Prompt (Surrender / Spot Fine / Run) */}
+      {hud.policeStop?.active && hud.phase === 'PLAYING' && (
+        <div className="pointer-events-auto fixed top-20 sm:top-6 left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-2rem)] max-w-sm bg-[#0B0F14]/94 border border-[#3B82F6]/65 rounded-lg shadow-[0_12px_36px_rgba(0,0,0,0.65)] overflow-hidden backdrop-blur-md">
+          <div className="h-1 w-full bg-gradient-to-r from-[#EF4444] via-[#3B82F6] to-[#EF4444]" />
+          <div className="p-4 space-y-3">
+            <div className="flex items-start gap-2.5">
+              <div className="h-9 w-9 rounded-md bg-[#1E3A8A]/70 border border-[#60A5FA]/50 flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-4 h-4 text-[#93C5FD]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs font-mono-num uppercase tracking-wider text-[#93C5FD]">
+                  SCPD Officer · {hud.policeStop.wanted}★ Wanted
+                </div>
+                <p className="text-sm font-semibold text-[#F1F5F9] leading-snug mt-0.5">
+                  &ldquo;Hands up! Surrender now or pay the spot fine.&rdquo;
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={!hud.policeStop.canAffordFine}
+                onClick={onPayPoliceFine}
+                className="px-2 py-2.5 rounded-md bg-[#10B981] hover:bg-[#34D399] disabled:bg-white/10 disabled:text-[#64748B] text-[#0B0F14] text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                Fine ${hud.policeStop.fineAmount}
+              </button>
+              <button
+                type="button"
+                onClick={onSurrenderPolice}
+                className="px-2 py-2.5 rounded-md bg-[#E5A93B] hover:bg-[#F5B94D] text-[#0B0F14] text-xs font-bold transition-colors whitespace-nowrap"
+              >
+                Surrender
+              </button>
+              <button
+                type="button"
+                onClick={onRefusePolice}
+                className="px-2 py-2.5 rounded-md bg-[#18212D] hover:bg-[#243245] border border-white/20 text-[#F1F5F9] text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                Run
+              </button>
+            </div>
+
+            <p className="text-[11px] text-[#9AA7B8] leading-snug">
+              {hud.policeStop.hasLoot
+                ? `Surrender clears Wanted (loot seized + $${hud.policeStop.bailAmount} bail). Spot fine keeps your loot.`
+                : hud.policeStop.bailAmount > 0
+                ? `Surrender clears Wanted ($${hud.policeStop.bailAmount} bail). Fine clears immediately.`
+                : 'Choose to clear your Wanted level, or tap Run to escape.'}
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Pause Overlay */}
       {hud.phase === 'PAUSED' && (

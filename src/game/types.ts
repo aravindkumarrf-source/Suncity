@@ -401,7 +401,17 @@ export interface GameHudSnapshot {
   timeOfDay: TimeOfDay;
   cameraMode: CameraMode;
   muted: boolean;
+  policeStop: PoliceStopPrompt | null;
   taskStats: TaskProgressStats;
+}
+
+export interface PoliceStopPrompt {
+  active: boolean;
+  wanted: number;
+  fineAmount: number;
+  bailAmount: number;
+  canAffordFine: boolean;
+  hasLoot: boolean;
 }
 
 export interface ServerToClientMessage {

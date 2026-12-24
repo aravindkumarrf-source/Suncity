@@ -80,6 +80,24 @@ interface BotPlayerEntity {
   punchAngle: number;
 }
 
+interface PoliceOfficerEntity {
+  id: string;
+  carId: string;
+  x: number;
+  y: number;
+  angle: number;
+  state: 'approaching' | 'demanding' | 'chasing' | 'returning';
+  demandDismissed: boolean;
+  health: number;
+  maxHealth: number;
+  hitFlash: number;
+  fireCooldown: number;
+  punchCooldown: number;
+  punchAnim: number;
+  punchAngle: number;
+  returnTimer: number;
+}
+
 interface Bullet {
   x: number;
   y: number;
@@ -300,6 +318,8 @@ export class SunlineEngine {
   private vehicles: VehicleEntity[] = [];
   private peds: PedEntity[] = [];
   private bots: BotPlayerEntity[] = [];
+  private officers: PoliceOfficerEntity[] = [];
+  private policeStopCooldown = 0;
   private bullets: Bullet[] = [];
   private particles: Particle[] = [];
   private skids: SkidMark[] = [];
@@ -401,6 +421,78 @@ export class SunlineEngine {
     return this.cameraMode;
   }
 
+  public payPoliceFine() {
+    if (this.phase !== 'PLAYING' || this.wanted <= 0) return;
+    const fine = this.wanted * 150;
+    if (this.cash < fine) {
+      this.emitAlert(`Need $${fine} to pay the spot fine — surrender or run!`);
+      this.pushHud();
+      return;
+    }
+    this.cash -= fine;
+    this.wanted = 0;
+    this.escapeTimer = 0;
+    this.policeStopCooldown = 6;
+    for (const o of this.officers) {
+      o.state = 'returning';
+      o.demandDismissed = true;
+    }
+    this.audio.playCash();
+    this.spawnPopup(this.playerX, this.playerY - 36, `Fine Paid -$${fine}`, '#34D399');
+    this.emitAlert(`Spot fine paid (-$${fine}) — You are free to go.`);
+    this.callbacks.onProgressSave({
+      cash: this.cash,
+      score: this.score,
+      respect: this.respect,
+      heistsCompleted: this.heistsCompleted,
+      escapesCompleted: this.escapesCompleted,
+    });
+    this.pushHud();
+  }
+
+  public surrenderToPolice() {
+    if (this.phase !== 'PLAYING' || this.wanted <= 0) return;
+    const bail = Math.min(Math.round(this.cash), this.wanted * 100);
+    const hadLoot = this.carryingLoot;
+    this.cash = Math.max(0, this.cash - bail);
+    this.carryingLoot = false;
+    this.lootValue = 0;
+    this.wanted = 0;
+    this.escapeTimer = 0;
+    this.policeStopCooldown = 6;
+    for (const o of this.officers) {
+      o.state = 'returning';
+      o.demandDismissed = true;
+    }
+    this.audio.playDoor();
+    this.spawnPopup(this.playerX, this.playerY - 36, 'Surrendered · Cleared', '#E5A93B');
+    const details = hadLoot
+      ? `Loot seized & $${bail} bail paid — Wanted cleared.`
+      : bail > 0
+      ? `Surrendered — $${bail} bail paid, Wanted cleared.`
+      : 'Surrendered — Wanted cleared.';
+    this.emitAlert(details);
+    this.callbacks.onProgressSave({
+      cash: this.cash,
+      score: this.score,
+      respect: this.respect,
+      heistsCompleted: this.heistsCompleted,
+      escapesCompleted: this.escapesCompleted,
+    });
+    this.pushHud();
+  }
+
+  public refusePoliceStop() {
+    for (const o of this.officers) {
+      if (o.state === 'demanding' || o.state === 'approaching') {
+        o.demandDismissed = true;
+        o.state = 'chasing';
+      }
+    }
+    this.emitAlert('Officer pursuing — run or fight back!');
+    this.pushHud();
+  }
+
   public seedTaskStats(stats: { driftPoints: number; takedowns: number; topSpeedMph: number }) {
     this.totalDriftPoints = Math.max(this.totalDriftPoints, stats.driftPoints);
     this.totalTakedowns = Math.max(this.totalTakedowns, stats.takedowns);
@@ -484,6 +576,7 @@ export class SunlineEngine {
     this.driftScoreAccum = 0;
     this.punchCooldown = 0;
     this.playerPunchAnim = 0;
+    this.policeStopCooldown = 0;
     this.emitAlert('Back on the strip — fresh ride ready.');
     this.pushHud();
   }
@@ -531,9 +624,11 @@ export class SunlineEngine {
     this.vehicles = [];
     this.peds = [];
     this.bots = [];
+    this.officers = [];
     this.bullets = [];
     this.particles = [];
     this.skids = [];
+    this.policeStopCooldown = 0;
 
     // Spawn player's garage car right on central boulevard
     const spec = VEHICLE_SPECS[this.preferredVehicle];
@@ -998,6 +1093,7 @@ export class SunlineEngine {
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
     if (this.punchCooldown > 0) this.punchCooldown -= dt;
     if (this.playerPunchAnim > 0) this.playerPunchAnim -= dt;
+    if (this.policeStopCooldown > 0) this.policeStopCooldown -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
 
     // Quick vehicle repair/flip key (R or L1)
@@ -1349,6 +1445,32 @@ export class SunlineEngine {
           }
         }
 
+        // Punch police officers on foot
+        for (let oi = this.officers.length - 1; oi >= 0; oi--) {
+          const o = this.officers[oi];
+          if (Math.hypot(o.x - this.playerX, o.y - this.playerY) < 56 || Math.hypot(o.x - reachX, o.y - reachY) < 44) {
+            o.health -= 28;
+            o.hitFlash = 0.18;
+            o.demandDismissed = true;
+            o.state = 'chasing';
+            this.addWanted(Math.max(2, this.wanted));
+            const kx = Math.cos(this.playerAimAngle) * 14;
+            const ky = Math.sin(this.playerAimAngle) * 14;
+            const pushed = resolveCircleBuildingCollisions(o.x + kx, o.y + ky, 13);
+            o.x = pushed.x;
+            o.y = pushed.y;
+            this.spawnSparks(o.x, o.y, 7, '#60A5FA');
+            this.spawnPopup(o.x, o.y - 26, '-28', '#93C5FD');
+            landed = true;
+            if (o.health <= 0) {
+              this.spawnSmoke(o.x, o.y, 16, 'rgba(30,34,42,0.72)');
+              const car = this.vehicles.find((vv) => vv.id === o.carId);
+              if (car) car.driverId = 'ai';
+              this.officers.splice(oi, 1);
+            }
+          }
+        }
+
         // Startle nearby pedestrians
         for (const p of this.peds) {
           if (Math.hypot(p.x - reachX, p.y - reachY) < 44) {
@@ -1367,8 +1489,9 @@ export class SunlineEngine {
       }
     }
 
-    // Update AI Traffic, Police, Bots & Pedestrians
+    // Update AI Traffic, Police, Officers, Bots & Pedestrians
     this.updateTrafficAndPeds(dt, true);
+    this.updatePoliceOfficers(dt, true);
     this.updateBots(dt, true);
 
     // Check Heist Objectives
@@ -1426,6 +1549,28 @@ export class SunlineEngine {
             }
             hit = true;
             break;
+          }
+        }
+        if (!hit) {
+          for (let oi = this.officers.length - 1; oi >= 0; oi--) {
+            const o = this.officers[oi];
+            if (Math.hypot(b.x - o.x, b.y - o.y) < 18) {
+              o.health -= 24;
+              o.hitFlash = 0.16;
+              o.demandDismissed = true;
+              o.state = 'chasing';
+              this.addWanted(Math.max(2, this.wanted));
+              this.spawnSparks(b.x, b.y, 7, '#60A5FA');
+              this.spawnPopup(o.x, o.y - 26, '-24', '#93C5FD');
+              if (o.health <= 0) {
+                this.spawnSmoke(o.x, o.y, 16, 'rgba(30,34,42,0.72)');
+                const car = this.vehicles.find((vv) => vv.id === o.carId);
+                if (car) car.driverId = 'ai';
+                this.officers.splice(oi, 1);
+              }
+              hit = true;
+              break;
+            }
           }
         }
         if (!hit) {
@@ -1556,7 +1701,15 @@ export class SunlineEngine {
 
       if (v.isPolice) {
         v.sirenPhase += dt * 11;
-        if (combatActive && this.wanted > 0) {
+        const officerIsOut = v.driverId === null;
+        if (officerIsOut) {
+          // Officer stepped out of the cruiser — car brakes cleanly with lights flashing
+          v.vx *= Math.pow(0.08, dt);
+          v.vy *= Math.pow(0.08, dt);
+          if (combatActive && this.wanted > 0 && Math.hypot(this.playerX - v.x, this.playerY - v.y) < 520) {
+            copSeesPlayer = true;
+          }
+        } else if (combatActive && this.wanted > 0) {
           const dx = this.playerX - v.x;
           const dy = this.playerY - v.y;
           const dist = Math.hypot(dx, dy);
@@ -1579,8 +1732,9 @@ export class SunlineEngine {
             v.angle += 0.9 * dt;
           }
 
-          // Police shoot occasionally when close and wanted >= 2
-          if (this.wanted >= 2 && dist < 340 && Math.random() < dt * (0.45 + this.wanted * 0.14)) {
+          const demandingStop = this.officers.some((o) => o.state === 'demanding');
+          // Police shoot occasionally when close and wanted >= 2 (hold fire while officer demands surrender/fine)
+          if (!demandingStop && this.wanted >= 2 && dist < 340 && Math.random() < dt * (0.45 + this.wanted * 0.14)) {
             const shotA = Math.atan2(dy, dx) + (Math.random() - 0.5) * 0.14;
             this.bullets.push({
               x: v.x + Math.cos(shotA) * 26,
@@ -1827,6 +1981,144 @@ export class SunlineEngine {
     }
   }
 
+  private updatePoliceOfficers(dt: number, combatActive: boolean) {
+    // Deploy an officer from the nearest police cruiser when the player exits their car with a wanted level
+    if (
+      combatActive &&
+      this.wanted > 0 &&
+      !this.currentVehicle &&
+      this.officers.length === 0 &&
+      this.policeStopCooldown <= 0
+    ) {
+      let nearestCopCar: VehicleEntity | null = null;
+      let bestDist = 290;
+      for (const v of this.vehicles) {
+        if (!v.isPolice || v === this.currentVehicle || v.driverId === null) continue;
+        const d = Math.hypot(v.x - this.playerX, v.y - this.playerY);
+        if (d < bestDist) {
+          bestDist = d;
+          nearestCopCar = v;
+        }
+      }
+      if (nearestCopCar) {
+        nearestCopCar.driverId = null;
+        nearestCopCar.vx *= 0.25;
+        nearestCopCar.vy *= 0.25;
+        const ox = nearestCopCar.x + Math.cos(nearestCopCar.angle - Math.PI / 2) * 30;
+        const oy = nearestCopCar.y + Math.sin(nearestCopCar.angle - Math.PI / 2) * 30;
+        const safe = resolveCircleBuildingCollisions(ox, oy, 13);
+        this.officers.push({
+          id: `officer-${Date.now().toString(36)}`,
+          carId: nearestCopCar.id,
+          x: safe.x,
+          y: safe.y,
+          angle: Math.atan2(this.playerY - safe.y, this.playerX - safe.x),
+          state: 'approaching',
+          demandDismissed: false,
+          health: 100,
+          maxHealth: 100,
+          hitFlash: 0,
+          fireCooldown: 0.6,
+          punchCooldown: 0,
+          punchAnim: 0,
+          punchAngle: 0,
+          returnTimer: 0,
+        });
+        this.audio.playDoor();
+        this.emitAlert('SCPD officer exited cruiser — Surrender or pay spot fine!');
+      }
+    }
+
+    for (let i = this.officers.length - 1; i >= 0; i--) {
+      const o = this.officers[i];
+      if (o.hitFlash > 0) o.hitFlash -= dt;
+      if (o.fireCooldown > 0) o.fireCooldown -= dt;
+      if (o.punchCooldown > 0) o.punchCooldown -= dt;
+      if (o.punchAnim > 0) o.punchAnim -= dt;
+
+      const car = this.vehicles.find((v) => v.id === o.carId);
+      const distPlayer = Math.hypot(this.playerX - o.x, this.playerY - o.y);
+
+      // Return officer to patrol cruiser if player drove away, cleared wanted level, or is too far
+      if (
+        o.state !== 'returning' &&
+        (this.wanted === 0 || this.currentVehicle !== null || distPlayer > 380)
+      ) {
+        o.state = 'returning';
+      }
+
+      if (o.state === 'returning') {
+        o.returnTimer += dt;
+        if (!car || o.returnTimer > 4 || Math.hypot(car.x - o.x, car.y - o.y) < 34) {
+          if (car && car !== this.currentVehicle) car.driverId = 'ai';
+          this.officers.splice(i, 1);
+          continue;
+        }
+        const a = Math.atan2(car.y - o.y, car.x - o.x);
+        o.angle = a;
+        o.x += Math.cos(a) * 125 * dt;
+        o.y += Math.sin(a) * 125 * dt;
+        const safe = resolveCircleBuildingCollisions(o.x, o.y, 13);
+        o.x = safe.x;
+        o.y = safe.y;
+        continue;
+      }
+
+      const dx = this.playerX - o.x;
+      const dy = this.playerY - o.y;
+      o.angle = Math.atan2(dy, dx);
+
+      if (o.state === 'approaching') {
+        if (distPlayer <= 72) {
+          o.state = 'demanding';
+          this.pushHud();
+        } else {
+          o.x += Math.cos(o.angle) * 128 * dt;
+          o.y += Math.sin(o.angle) * 128 * dt;
+          const safe = resolveCircleBuildingCollisions(o.x, o.y, 13);
+          o.x = safe.x;
+          o.y = safe.y;
+        }
+      } else if (o.state === 'demanding') {
+        // Follow slowly if player edges away slightly, keep prompt open
+        if (distPlayer > 125) {
+          o.state = 'approaching';
+        }
+      } else if (o.state === 'chasing') {
+        if (distPlayer > 46) {
+          o.x += Math.cos(o.angle) * 138 * dt;
+          o.y += Math.sin(o.angle) * 138 * dt;
+          const safe = resolveCircleBuildingCollisions(o.x, o.y, 13);
+          o.x = safe.x;
+          o.y = safe.y;
+        }
+        if (distPlayer < 56 && o.punchCooldown <= 0) {
+          o.punchCooldown = 0.85;
+          o.punchAnim = 0.22;
+          o.punchAngle = o.angle;
+          this.audio.playCrash(0.22);
+          this.spawnSparks(this.playerX, this.playerY, 4, '#60A5FA');
+          this.damagePlayer(8, 'Arrested by SCPD Officer', false);
+        } else if (this.wanted >= 2 && distPlayer >= 56 && distPlayer < 320 && o.fireCooldown <= 0) {
+          o.fireCooldown = 1.05;
+          const shotA = o.angle + (Math.random() - 0.5) * 0.14;
+          const bx = o.x + Math.cos(shotA) * 18;
+          const by = o.y + Math.sin(shotA) * 18;
+          this.bullets.push({
+            x: bx,
+            y: by,
+            vx: Math.cos(shotA) * 580,
+            vy: Math.sin(shotA) * 580,
+            life: 0.65,
+            fromPlayer: false,
+            color: '#60A5FA',
+          });
+          this.audio.playShot();
+        }
+      }
+    }
+  }
+
   private updateObjectives(_dt: number) {
     if (!this.carryingLoot) {
       const target = HEIST_POINTS[this.activeHeistIdx];
@@ -1972,6 +2264,20 @@ export class SunlineEngine {
       timeOfDay: this.timeOfDay,
       cameraMode: this.cameraMode,
       muted: this.audio.isMuted(),
+      policeStop: (() => {
+        const demanding = this.officers.find((o) => o.state === 'demanding' && !o.demandDismissed);
+        if (!demanding || this.wanted <= 0 || this.currentVehicle) return null;
+        const fineAmount = this.wanted * 150;
+        const bailAmount = Math.min(Math.round(this.cash), this.wanted * 100);
+        return {
+          active: true,
+          wanted: this.wanted,
+          fineAmount,
+          bailAmount,
+          canAffordFine: this.cash >= fineAmount,
+          hasLoot: this.carryingLoot,
+        };
+      })(),
       taskStats: {
         heists: this.heistsCompleted,
         driftPoints: Math.round(this.totalDriftPoints),
@@ -2244,6 +2550,61 @@ export class SunlineEngine {
         ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
         ctx.fillRect(-bw / 2, -21, bw, 4);
         ctx.fillStyle = bot.hostile ? '#EF4444' : '#F59E0B';
+        ctx.fillRect(-bw / 2, -21, bw * hpRatio, 4);
+      }
+      ctx.restore();
+    }
+
+    // On-Foot SCPD Officers (exit patrol cars when player gets out with wanted > 0)
+    for (const o of this.officers) {
+      if (o.state === 'demanding' || o.state === 'approaching') {
+        const redOn = Math.sin(this.timeSec * 10) > 0;
+        ctx.save();
+        ctx.strokeStyle = redOn ? 'rgba(239, 68, 68, 0.72)' : 'rgba(59, 130, 246, 0.78)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(o.x, o.y, 20 + Math.sin(this.timeSec * 6) * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      this.drawOnFootPlayer(
+        ctx,
+        o.x,
+        o.y,
+        o.angle,
+        o.hitFlash > 0 ? '#FFFFFF' : '#1E3A8A',
+        o.angle
+      );
+
+      if (o.punchAnim > 0) {
+        this.drawPunchArc(ctx, o.x, o.y, o.punchAngle, o.punchAnim / 0.22, '#60A5FA');
+      }
+
+      // Upright SCPD Officer badge label + HP bar
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
+      ctx.font = '700 10px Manrope, sans-serif';
+      const label = o.state === 'demanding' ? 'SCPD · STOP!' : 'SCPD Officer';
+      const tw = ctx.measureText(label).width;
+      const tagX = -tw / 2 - 5;
+      const tagY = -38;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(tagX, tagY, tw + 10, 15);
+      ctx.strokeStyle = Math.sin(this.timeSec * 10) > 0 ? '#EF4444' : '#3B82F6';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(tagX, tagY, tw + 10, 15);
+      ctx.fillStyle = '#DBEAFE';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, 0, -27);
+
+      if (o.health < o.maxHealth) {
+        const bw = 32;
+        const hpRatio = Math.max(0, o.health / o.maxHealth);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.fillRect(-bw / 2, -21, bw, 4);
+        ctx.fillStyle = '#3B82F6';
         ctx.fillRect(-bw / 2, -21, bw * hpRatio, 4);
       }
       ctx.restore();
@@ -2698,6 +3059,14 @@ export class SunlineEngine {
           mctx.fill();
         }
       }
+    }
+
+    // On-foot SCPD officers on minimap
+    for (const o of this.officers) {
+      mctx.fillStyle = Math.sin(this.timeSec * 10) > 0 ? '#EF4444' : '#3B82F6';
+      mctx.beginPath();
+      mctx.arc(o.x * scaleX, o.y * scaleY, 3, 0, Math.PI * 2);
+      mctx.fill();
     }
 
     // AI Bot rivals (purple calm, red when hostile)
