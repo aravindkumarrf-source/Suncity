@@ -115,6 +115,7 @@ interface WebsiteSectionsProps {
   leaderboardLoading: boolean;
   sessions: RunSessionRecord[];
   onlineCount: number;
+  botCount: number;
   onRefreshLeaderboard: () => void;
   onRefreshOrders: () => void;
   onRefreshMyStatus: () => void;
@@ -161,6 +162,7 @@ export function WebsiteSections({
   leaderboardLoading,
   sessions,
   onlineCount,
+  botCount,
   onRefreshLeaderboard,
   onRefreshOrders,
   onRefreshMyStatus,
@@ -1215,7 +1217,9 @@ export function WebsiteSections({
               />
             </div>
             <div className="p-6 space-y-2">
-              <div className="text-xs text-[#9AA7B8]">1–5 Star Heat · Real-Time Multiplayer · {onlineCount} Active</div>
+              <div className="text-xs text-[#9AA7B8]">
+                1–5 Star Heat · Real-Time Multiplayer · {onlineCount} Active{botCount > 0 ? ` (${botCount} bots)` : ''}
+              </div>
               <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Vault Runs &amp; Evades</h3>
               <p className="text-sm text-[#9AA7B8] leading-relaxed">
                 Trigger instant pursuits by grabbing golden heist drops. Earn cash and respect for banking cargo, chaining drifts to recharge nitro, and losing patrol cars before the escape timer clears.

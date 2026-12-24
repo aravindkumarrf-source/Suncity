@@ -388,6 +388,7 @@ export interface GameHudSnapshot {
   districtName: string;
   heistsCompleted: number;
   onlineCount: number;
+  botCount: number;
   wsConnected: boolean;
   activeControl: ControlUsed;
   gamepadConnected: boolean;

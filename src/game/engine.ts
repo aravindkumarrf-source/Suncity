@@ -659,7 +659,7 @@ export class SunlineEngine {
       });
     }
 
-    // Spawn 6 clearly labeled AI rival bots (attack back when provoked)
+    // Spawn 14 clearly labeled AI rival bots across all 4 districts (attack back when provoked)
     const botRoster: {
       name: string;
       x: number;
@@ -674,13 +674,22 @@ export class SunlineEngine {
       { name: 'VEX [BOT]', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
       { name: 'RAX [BOT]', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
       { name: 'SOL [BOT]', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
+      { name: 'JAX [BOT]', x: 1340, y: 1250, shirt: '#A855F7', axis: 'x', dir: -1 },
+      { name: 'MIA [BOT]', x: 740, y: 760, shirt: '#F43F5E', axis: 'x', dir: 1 },
+      { name: 'REX [BOT]', x: 1680, y: 740, shirt: '#22D3EE', axis: 'x', dir: -1 },
+      { name: 'ZOE [BOT]', x: 1280, y: 1740, shirt: '#EAB308', axis: 'x', dir: 1 },
+      { name: 'LEO [BOT]', x: 2380, y: 1240, shirt: '#FB7185', axis: 'y', dir: 1 },
+      { name: 'AXL [BOT]', x: 480, y: 1760, shirt: '#2DD4BF', axis: 'y', dir: -1 },
+      { name: 'NYX [BOT]', x: 1920, y: 1780, shirt: '#818CF8', axis: 'x', dir: -1 },
+      { name: 'ORY [BOT]', x: 2540, y: 820, shirt: '#FB923C', axis: 'y', dir: 1 },
     ];
     botRoster.forEach((b, idx) => {
+      const safe = resolveCircleBuildingCollisions(b.x, b.y, 13);
       this.bots.push({
         id: `bot-${idx}`,
         name: b.name,
-        x: b.x,
-        y: b.y,
+        x: safe.x,
+        y: safe.y,
         angle: b.axis === 'x' ? (b.dir === 1 ? 0 : Math.PI) : (b.dir === 1 ? Math.PI / 2 : -Math.PI / 2),
         shirt: b.shirt,
         health: 100,
@@ -689,7 +698,7 @@ export class SunlineEngine {
         patrolDir: b.dir,
         hostile: false,
         hostileTimer: 0,
-        fireCooldown: 0.4 + idx * 0.1,
+        fireCooldown: 0.4 + (idx % 6) * 0.1,
         punchCooldown: 0,
         hitFlash: 0,
         respawnTimer: 0,
@@ -1906,7 +1915,8 @@ export class SunlineEngine {
       objectiveDistance: objDist,
       districtName: getDistrictName(this.playerX, this.playerY),
       heistsCompleted: this.heistsCompleted,
-      onlineCount: this.remotePlayers.size + 1,
+      onlineCount: this.remotePlayers.size + 1 + this.bots.filter((b) => b.respawnTimer <= 0).length,
+      botCount: this.bots.filter((b) => b.respawnTimer <= 0).length,
       wsConnected: this.wsConnected,
       activeControl: this.lastActiveControl,
       gamepadConnected: diag.connected,
