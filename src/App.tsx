@@ -179,6 +179,29 @@ function saveDailyTakedowns(uid: string | undefined, count: number): void {
   }
 }
 
+function resolveOwnerFounderLicense(
+  account: User,
+  existing: GameLicense | null
+): GameLicense | null {
+  if (existing?.edition === 'full') return existing;
+  if (account.email === SELLER_PAYOUT_EMAIL && account.emailVerified) {
+    return {
+      uid: account.uid,
+      email: account.email,
+      edition: 'full',
+      priceInr: 0,
+      durationSec: 0,
+      currency: 'INR',
+      orderCode: 'OWNER-0001',
+      status: 'active',
+      checkoutMode: 'upi_manual',
+      purchasedAtMs: existing?.purchasedAtMs ?? Date.now(),
+      expiresAtMs: null,
+    };
+  }
+  return existing;
+}
+
 function MainApp() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const minimapRef = useRef<HTMLCanvasElement | null>(null);
@@ -423,7 +446,7 @@ function MainApp() {
             fetchGameLicense(nextUser.uid),
           ]);
           setProfile(p);
-          setLicense(lic);
+          setLicense(resolveOwnerFounderLicense(nextUser, lic));
           setAuthError('');
           void loadSessions(nextUser.uid);
           void loadLeaderboard();
@@ -656,7 +679,7 @@ function MainApp() {
         fetchGameLicense(user.uid),
         fetchMyOrders(user.uid),
       ]);
-      setLicense(lic);
+      setLicense(resolveOwnerFounderLicense(user, lic));
       setMyOrders(orders);
     } catch {
       // Logged in handleFirestoreError
