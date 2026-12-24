@@ -136,6 +136,37 @@ export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 export const DAILY_TAKEDOWN_LIMIT = 10;
+export const FREE_PLAY_DURATION_SEC = 300; // 5 minutes per logged-in player per day
+export const FREE_PLAY_START_HOUR = 16; // 4:00 PM local time
+export const FREE_PLAY_END_HOUR = 21; // 9:00 PM local time
+
+export function isFreePlayWindowOpen(now = new Date()): boolean {
+  const hour = now.getHours();
+  return hour >= FREE_PLAY_START_HOUR && hour < FREE_PLAY_END_HOUR;
+}
+
+export function formatUntilFreePlayWindow(now = new Date()): string {
+  const target = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + (now.getHours() >= FREE_PLAY_END_HOUR ? 1 : 0),
+    FREE_PLAY_START_HOUR,
+    0,
+    0,
+    0
+  );
+  const diffMin = Math.max(1, Math.ceil((target.getTime() - now.getTime()) / 60000));
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+export function formatFreePlayClock(sec: number): string {
+  const safe = Math.max(0, Math.floor(sec));
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 export function getLocalDateKey(now = new Date()): string {
   const y = now.getFullYear();

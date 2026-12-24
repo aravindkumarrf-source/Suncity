@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useState, type RefObject } from 'react';
 import type { FeedItem } from '../game/engine';
-import { formatPassRemaining, GAME_TASKS, type GameHudSnapshot, type TimeOfDay } from '../game/types';
+import { formatFreePlayClock, formatPassRemaining, GAME_TASKS, type GameHudSnapshot, type TimeOfDay } from '../game/types';
 
 interface GameHudProps {
   hud: GameHudSnapshot;
@@ -27,6 +27,7 @@ interface GameHudProps {
   feed: FeedItem[];
   showVirtualJoystick: boolean;
   trialRemainingSec: number | null;
+  freePlayRemainingSec: number | null;
   dailyLivesLeft: number;
   dailyLimit: number;
   resetInText: string;
@@ -57,6 +58,7 @@ export function GameHud({
   feed,
   showVirtualJoystick,
   trialRemainingSec,
+  freePlayRemainingSec,
   dailyLivesLeft,
   dailyLimit,
   resetInText,
@@ -117,6 +119,22 @@ export function GameHud({
                   }`}
                 >
                   Monthly {formatPassRemaining(trialRemainingSec)} left
+                </span>
+              </>
+            )}
+            {freePlayRemainingSec !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={`font-mono-num font-semibold ${
+                    freePlayRemainingSec <= 20
+                      ? 'text-[#FCA5A5]'
+                      : freePlayRemainingSec <= 60
+                      ? 'text-[#E5A93B]'
+                      : 'text-[#6EE7B7]'
+                  }`}
+                >
+                  Free Play {formatFreePlayClock(freePlayRemainingSec)} left
                 </span>
               </>
             )}

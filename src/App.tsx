@@ -25,12 +25,16 @@ import { LegalModal, type LegalPageKey } from './components/LegalModal';
 import {
   DAILY_TAKEDOWN_LIMIT,
   DEFAULT_UPI_CONFIG,
+  formatFreePlayClock,
   formatPassRemaining,
+  formatUntilFreePlayWindow,
   formatUntilTomorrow,
+  FREE_PLAY_DURATION_SEC,
   GAME_PRICE_INR,
   GAME_TASKS,
   GAME_TRIAL_PRICE_INR,
   getLocalDateKey,
+  isFreePlayWindowOpen,
   PAINT_SWATCHES,
   SELLER_PAYOUT_EMAIL,
   VEHICLE_SPECS,
@@ -182,6 +186,43 @@ function saveDailyTakedowns(uid: string | undefined, count: number): void {
   }
 }
 
+interface StoredFreePlay {
+  dateKey: string;
+  usedSec: number;
+}
+
+function dailyFreePlayKey(uid: string | undefined): string {
+  return `sunline_free_play_v1_${uid ?? 'guest'}`;
+}
+
+function loadDailyFreePlayUsedSec(uid: string | undefined): number {
+  if (!uid) return 0;
+  try {
+    const raw = window.localStorage.getItem(dailyFreePlayKey(uid));
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw) as Partial<StoredFreePlay>;
+    if (parsed.dateKey !== getLocalDateKey()) return 0;
+    return typeof parsed.usedSec === 'number'
+      ? Math.max(0, Math.min(FREE_PLAY_DURATION_SEC, Math.floor(parsed.usedSec)))
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveDailyFreePlayUsedSec(uid: string | undefined, usedSec: number): void {
+  if (!uid) return;
+  try {
+    const payload: StoredFreePlay = {
+      dateKey: getLocalDateKey(),
+      usedSec: Math.max(0, Math.min(FREE_PLAY_DURATION_SEC, Math.floor(usedSec))),
+    };
+    window.localStorage.setItem(dailyFreePlayKey(uid), JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota/privacy errors
+  }
+}
+
 function resolveOwnerFounderLicense(
   account: User,
   existing: GameLicense | null
@@ -308,17 +349,25 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit (auto-resets every midnight local time)
+  // Daily 10-takedown PvP limit & 5-minute free play window (4:00 PM – 9:00 PM local time)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
   const [resetInText, setResetInText] = useState(() => formatUntilTomorrow());
+  const [freePlayUsedSec, setFreePlayUsedSec] = useState(0);
+  const [freePlayWindowOpen, setFreePlayWindowOpen] = useState(() => isFreePlayWindowOpen());
+  const [freePlayOpensInText, setFreePlayOpensInText] = useState(() => formatUntilFreePlayWindow());
+  const [freePlayNotice, setFreePlayNotice] = useState('');
+  const [isFreePlaySession, setIsFreePlaySession] = useState(false);
   const dailyDateRef = useRef(getLocalDateKey());
   const userUidRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     userUidRef.current = user?.uid;
     setDailyTakedownsUsed(loadDailyTakedowns(user?.uid));
+    setFreePlayUsedSec(loadDailyFreePlayUsedSec(user?.uid));
     setDailyResetNotice('');
+    setFreePlayNotice('');
+    setIsFreePlaySession(false);
     dailyDateRef.current = getLocalDateKey();
   }, [user?.uid]);
 
@@ -328,11 +377,16 @@ function MainApp() {
       if (today !== dailyDateRef.current) {
         dailyDateRef.current = today;
         setDailyTakedownsUsed(0);
+        setFreePlayUsedSec(0);
         setDailyResetNotice('');
+        setFreePlayNotice('');
         saveDailyTakedowns(userUidRef.current, 0);
+        saveDailyFreePlayUsedSec(userUidRef.current, 0);
       }
       setResetInText(formatUntilTomorrow());
-    }, 30000);
+      setFreePlayWindowOpen(isFreePlayWindowOpen());
+      setFreePlayOpensInText(formatUntilFreePlayWindow());
+    }, 15000);
     return () => window.clearInterval(timer);
   }, []);
 
@@ -756,11 +810,102 @@ function MainApp() {
         (license.expiresAtMs !== null && license.expiresAtMs > Date.now()))
   );
 
+  const freePlayRemainingSec = Math.max(0, FREE_PLAY_DURATION_SEC - freePlayUsedSec);
   const dailyLivesLeft = Math.max(0, DAILY_TAKEDOWN_LIMIT - dailyTakedownsUsed);
   const isDailyLocked = dailyLivesLeft <= 0;
 
+  // Countdown tick while a logged-in non-paid user is actively playing free play time
+  useEffect(() => {
+    if (!isFreePlaySession || !isPlayingView || hasValidPlayAccess || hud.phase !== 'PLAYING') {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const windowOpenNow = isFreePlayWindowOpen();
+      setFreePlayWindowOpen(windowOpenNow);
+      if (!windowOpenNow) {
+        setFreePlayOpensInText(formatUntilFreePlayWindow());
+        setIsFreePlaySession(false);
+        setIsPlayingView(false);
+        engineRef.current?.pauseGame();
+        setFreePlayNotice(
+          'Free gameplay window closed (daily 4:00 PM – 9:00 PM). Come back tomorrow at 4:00 PM or unlock a membership for 24/7 play.'
+        );
+        return;
+      }
+      setFreePlayUsedSec((prev) => {
+        const next = Math.min(FREE_PLAY_DURATION_SEC, prev + 1);
+        saveDailyFreePlayUsedSec(userUidRef.current, next);
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase]);
+
+  // End active free play session cleanly as soon as the 5-minute allowance is used up
+  useEffect(() => {
+    if (
+      !isFreePlaySession ||
+      !isPlayingView ||
+      hasValidPlayAccess ||
+      freePlayUsedSec < FREE_PLAY_DURATION_SEC
+    ) {
+      return;
+    }
+    setIsFreePlaySession(false);
+    setIsPlayingView(false);
+    engineRef.current?.pauseGame();
+    setFreePlayNotice(
+      'Your 5-minute daily free session has ended! Come back tomorrow between 4:00 PM – 9:00 PM, or upgrade for full access.'
+    );
+    setPurchasePlan('trial');
+    setPurchaseError('');
+    setPurchaseOpen(true);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, freePlayUsedSec]);
+
+  const handleStartFreePlay = () => {
+    if (!user) {
+      void handleSignIn();
+      return;
+    }
+    if (hasValidPlayAccess) {
+      handleLaunchGame();
+      return;
+    }
+    if (!isFreePlayWindowOpen()) {
+      setFreePlayWindowOpen(false);
+      const opensIn = formatUntilFreePlayWindow();
+      setFreePlayOpensInText(opensIn);
+      setFreePlayNotice(
+        `Free gameplay is open every day from 4:00 PM to 9:00 PM only. Opens in ${opensIn}.`
+      );
+      document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (freePlayRemainingSec <= 0) {
+      setFreePlayNotice(
+        'You already used your 5-minute free session today. Come back tomorrow (4:00 PM – 9:00 PM) or unlock a plan to play 24/7.'
+      );
+      document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (isDailyLocked) {
+      setDailyResetNotice(
+        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks in ${resetInText}.`
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    setFreePlayNotice('');
+    setDailyResetNotice('');
+    setIsFreePlaySession(true);
+    setPurchaseOpen(false);
+    setIsPlayingView(true);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+    engineRef.current?.startGame();
+  };
+
   const handleLaunchGame = (enableVirtualJoystick?: boolean) => {
-    // Enforce Gmail sign-in + active monthly/full license before playing
+    // Enforce Gmail sign-in + active monthly/full license before full unlimited play
     if (!hasValidPlayAccess) {
       setPendingJoystick(enableVirtualJoystick);
       setPurchasePlan(license?.edition === 'trial' ? 'full' : 'trial');
@@ -776,6 +921,8 @@ function MainApp() {
       return;
     }
     setDailyResetNotice('');
+    setFreePlayNotice('');
+    setIsFreePlaySession(false);
     const useJoy = enableVirtualJoystick ?? pendingJoystick;
     setPendingJoystick(undefined);
     if (typeof useJoy === 'boolean') {
@@ -790,6 +937,7 @@ function MainApp() {
   const handleExitToSite = () => {
     engineRef.current?.pauseGame();
     setIsPlayingView(false);
+    setIsFreePlaySession(false);
     void loadLeaderboard();
   };
 
@@ -927,6 +1075,7 @@ function MainApp() {
             feed={feed}
             showVirtualJoystick={showVirtualJoystick}
             trialRemainingSec={trialRemainingSec}
+            freePlayRemainingSec={isFreePlaySession && !hasValidPlayAccess ? freePlayRemainingSec : null}
             dailyLivesLeft={dailyLivesLeft}
             dailyLimit={DAILY_TAKEDOWN_LIMIT}
             resetInText={resetInText}
@@ -973,6 +1122,9 @@ function MainApp() {
 
               {/* Zone 2: Clean single-line text nav links */}
               <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#9AA7B8]">
+                <a href="#free-play" className="text-[#6EE7B7] hover:text-[#A7F3D0] transition-colors whitespace-nowrap shrink-0">
+                  Free Play
+                </a>
                 {user && (
                   <a href="#buy" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
                     Buy Game
@@ -1077,6 +1229,12 @@ function MainApp() {
                   </p>
                 )}
 
+                {freePlayNotice && (
+                  <p className="text-xs text-[#FECACA] bg-[#7F1D1D]/45 border border-[#EF4444]/45 px-3.5 py-2.5 rounded-md max-w-xl">
+                    {freePlayNotice}
+                  </p>
+                )}
+
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   {hasValidPlayAccess ? (
                     isDailyLocked ? (
@@ -1106,11 +1264,21 @@ function MainApp() {
                         {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
                       </button>
                       <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
-                        Login required to access plans &amp; play
+                        5 min free/day (4 PM – 9 PM) · Login required to play
                       </span>
                     </div>
                   ) : (
                     <>
+                      {freePlayWindowOpen && freePlayRemainingSec > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleStartFreePlay}
+                          className="px-5 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap tabular-nums"
+                        >
+                          <Play className="w-4 h-4 fill-current" />
+                          Play Free ({formatFreePlayClock(freePlayRemainingSec)})
+                        </button>
+                      )}
                       {license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0 ? (
                         <button
                           type="button"
@@ -1202,13 +1370,15 @@ function MainApp() {
                   }`}
                 >
                   {!user
-                    ? 'Login Required'
+                    ? 'Free 5m (4–9 PM) · Login'
                     : license?.edition === 'full'
                     ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
                     ? `Monthly Subscription · ${formatPassRemaining(trialRemainingSec)} left`
                     : license?.edition === 'trial'
                     ? 'Monthly Subscription Expired'
+                    : freePlayWindowOpen && freePlayRemainingSec > 0
+                    ? `Free Play · ${formatFreePlayClock(freePlayRemainingSec)} left`
                     : `₹${GAME_TRIAL_PRICE_INR} / Month · ₹${GAME_PRICE_INR} Lifetime`}
                 </button>
               </div>
@@ -1255,6 +1425,11 @@ function MainApp() {
             isStoreOwner={Boolean(user && user.email === SELLER_PAYOUT_EMAIL && user.emailVerified)}
             license={license}
             trialRemainingSec={trialRemainingSec}
+            freePlayRemainingSec={freePlayRemainingSec}
+            freePlayWindowOpen={freePlayWindowOpen}
+            freePlayOpensInText={freePlayOpensInText}
+            freePlayNotice={freePlayNotice}
+            hasPaidPlayAccess={hasValidPlayAccess}
             upiConfig={upiConfig}
             myOrders={myOrders}
             ownerOrders={ownerOrders}
@@ -1283,6 +1458,7 @@ function MainApp() {
             onSignIn={handleSignIn}
             onOpenPurchase={handleOpenPurchase}
             onLaunchGame={handleLaunchGame}
+            onStartFreePlay={handleStartFreePlay}
             getDiagnostics={() =>
               engineRef.current?.getDiagnostics() ?? {
                 connected: false,

@@ -2,11 +2,15 @@ import { useEffect, useState, type ChangeEvent } from 'react';
 import {
   Check,
   CheckCircle2,
+  Clock,
   Crown,
   Gamepad2,
+  Globe,
   Keyboard,
   Lock,
+  Mail,
   Map,
+  Play,
   RefreshCw,
   Smartphone,
   Upload,
@@ -15,7 +19,9 @@ import {
 } from 'lucide-react';
 import {
   DAILY_TAKEDOWN_LIMIT,
+  formatFreePlayClock,
   formatPassRemaining,
+  FREE_PLAY_DURATION_SEC,
   FULL_GAME_PERKS,
   GAME_PRICE_INR,
   GAME_TASKS,
@@ -99,6 +105,11 @@ interface WebsiteSectionsProps {
   isStoreOwner: boolean;
   license: GameLicense | null;
   trialRemainingSec: number | null;
+  freePlayRemainingSec: number;
+  freePlayWindowOpen: boolean;
+  freePlayOpensInText: string;
+  freePlayNotice: string;
+  hasPaidPlayAccess: boolean;
   upiConfig: StoreUpiConfig | null;
   myOrders: SaleOrder[];
   ownerOrders: SaleOrder[];
@@ -132,6 +143,7 @@ interface WebsiteSectionsProps {
   onSignIn: () => void;
   onOpenPurchase: (plan?: LicenseEdition) => void;
   onLaunchGame: (enableVirtualJoystick?: boolean) => void;
+  onStartFreePlay: () => void;
   getDiagnostics: () => GamepadDiagnostics;
   onDeadzoneChange: (dz: number) => void;
   taskStats: TaskProgressStats;
@@ -146,6 +158,11 @@ export function WebsiteSections({
   isStoreOwner,
   license,
   trialRemainingSec,
+  freePlayRemainingSec,
+  freePlayWindowOpen,
+  freePlayOpensInText,
+  freePlayNotice,
+  hasPaidPlayAccess,
   upiConfig,
   myOrders,
   ownerOrders,
@@ -174,6 +191,7 @@ export function WebsiteSections({
   onSignIn,
   onOpenPurchase,
   onLaunchGame,
+  onStartFreePlay,
   getDiagnostics,
   onDeadzoneChange,
   taskStats,
@@ -351,6 +369,172 @@ export function WebsiteSections({
             <div className="rounded-lg bg-[#7F1D1D]/25 border border-[#EF4444]/35 px-4 py-3 text-xs sm:text-sm text-[#FECACA] leading-relaxed">
               <strong className="text-white uppercase tracking-wide text-xs font-extrabold mr-1.5">Combat Rule:</strong>
               When players fight or shoot each other, you get <strong className="text-white">{DAILY_TAKEDOWN_LIMIT} takedowns per day</strong>. Once all {DAILY_TAKEDOWN_LIMIT} are used today, you can play again the next day.
+            </div>
+          </div>
+        </div>
+
+        {/* Daily Free Game Play Section (5 Minutes per Login Player · 4:00 PM – 9:00 PM) & Website Details */}
+        <div
+          id="free-play"
+          className="relative rounded-xl overflow-hidden mb-10 border border-[#34D399]/40 bg-gradient-to-br from-[#0F1B18] via-[#121821] to-[#0E131B] shadow-[0_18px_42px_-20px_rgba(16,185,129,0.28)]"
+        >
+          <div className="h-1 w-full bg-gradient-to-r from-[#34D399] via-[#E5A93B] to-[#34D399]" />
+          <div className="p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="space-y-1.5 max-w-2xl">
+                <div className="inline-flex items-center gap-1.5 text-xs font-mono-num font-semibold uppercase tracking-[0.18em] text-[#6EE7B7]">
+                  <Clock className="w-3.5 h-3.5" />
+                  Free Game Play · Daily 4:00 PM – 9:00 PM
+                </div>
+                <h3 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white leading-tight">
+                  Try <span className="text-[#6EE7B7]">5 Minutes Free</span> Every Day
+                </h3>
+                <p className="text-sm sm:text-base text-[#CBD5E1] leading-relaxed">
+                  Every signed-in player gets <strong className="text-white">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} minutes of free gameplay</strong> once per day. Free play opens strictly between <strong className="text-white">4:00 PM and 9:00 PM</strong> daily (local time).
+                </p>
+              </div>
+              <div className="shrink-0 text-left md:text-right">
+                <div className="text-[11px] uppercase tracking-wider text-[#9AA7B8]">Free Play Status</div>
+                <div
+                  className={`font-mono-num text-sm font-bold mt-0.5 ${
+                    freePlayWindowOpen ? 'text-[#34D399]' : 'text-[#E5A93B]'
+                  }`}
+                >
+                  {freePlayWindowOpen
+                    ? 'OPEN NOW · 4:00 PM – 9:00 PM'
+                    : `CLOSED · Opens in ${freePlayOpensInText}`}
+                </div>
+              </div>
+            </div>
+
+            {freePlayNotice && (
+              <div className="rounded-lg bg-[#7F1D1D]/35 border border-[#EF4444]/45 px-4 py-2.5 text-xs sm:text-sm text-[#FECACA]">
+                {freePlayNotice}
+              </div>
+            )}
+
+            <div className="grid md:grid-cols-3 gap-4">
+              {/* Rule 1: Time Limit */}
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#34D399]/30 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#6EE7B7]">
+                  <Clock className="w-4 h-4" />
+                  5 Min Per Player
+                </div>
+                <div className="font-mono-num text-2xl font-bold text-white">
+                  {isSignedIn && !hasPaidPlayAccess
+                    ? `${formatFreePlayClock(freePlayRemainingSec)} left`
+                    : `${Math.floor(FREE_PLAY_DURATION_SEC / 60)}:00 / day`}
+                </div>
+                <p className="text-xs text-[#9AA7B8] leading-relaxed">
+                  {isSignedIn && hasPaidPlayAccess
+                    ? 'Your active membership already includes unlimited 24/7 play.'
+                    : 'Login required. Timer runs only while you are actively playing inside the city.'}
+                </p>
+              </div>
+
+              {/* Rule 2: Daily Hours */}
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#E5A93B]/30 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#F3DF9A]">
+                  <Play className="w-4 h-4" />
+                  Daily Schedule
+                </div>
+                <div className="font-display text-2xl font-bold text-white">
+                  4:00 PM – 9:00 PM
+                </div>
+                <p className="text-xs text-[#9AA7B8] leading-relaxed">
+                  Open every day in this 5-hour window. Outside these hours, only members can enter the city.
+                </p>
+              </div>
+
+              {/* Rule 3: Website Details */}
+              <div className="rounded-lg bg-[#0B0F14]/80 border border-white/15 p-4 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-mono-num uppercase tracking-wider text-[#CBD5E1]">
+                  <Globe className="w-4 h-4 text-[#6EE7B7]" />
+                  Website Details
+                </div>
+                <div className="space-y-1.5 text-xs text-[#CBD5E1]">
+                  <div className="font-semibold text-white">Sunline City · Multiplayer Open World Game</div>
+                  <div className="flex items-center gap-1.5 text-[#6EE7B7] font-mono-num break-all">
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    <span>{typeof window !== 'undefined' ? window.location.origin : 'Sunline City Web App'}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[#CBD5E1] break-all">
+                    <Mail className="w-3.5 h-3.5 shrink-0 text-[#9AA7B8]" />
+                    <a
+                      href={`mailto:${SELLER_PAYOUT_EMAIL}`}
+                      className="hover:text-white underline underline-offset-2"
+                    >
+                      {SELLER_PAYOUT_EMAIL}
+                    </a>
+                  </div>
+                  <div className="text-[11px] text-[#9AA7B8] pt-1 border-t border-white/8">
+                    No download · Browser game (Keyboard, USB Controller, Dual-Stick Touch) · {DAILY_TAKEDOWN_LIMIT} PvP takedowns/day ·{' '}
+                    <button
+                      type="button"
+                      onClick={() => onOpenLegal('contact')}
+                      className="text-[#E5A93B] hover:underline"
+                    >
+                      Support &amp; Policies
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
+              <div className="text-xs text-[#9AA7B8]">
+                {!isSignedIn
+                  ? 'Sign in with your Gmail account to start your daily 5-minute free session during 4:00 PM – 9:00 PM.'
+                  : hasPaidPlayAccess
+                  ? 'Paid membership active — play anytime with no daily time limit.'
+                  : freePlayRemainingSec <= 0
+                  ? 'You finished today’s 5-minute free session. Come back tomorrow (4:00 PM – 9:00 PM) or unlock a plan below.'
+                  : freePlayWindowOpen
+                  ? `Ready to jump in — ${formatFreePlayClock(freePlayRemainingSec)} remaining in today’s free session.`
+                  : `Free play opens daily at 4:00 PM (opens in ${freePlayOpensInText}). Upgrade below to play 24/7.`}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {!isSignedIn ? (
+                  <button
+                    type="button"
+                    onClick={onSignIn}
+                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Lock className="w-4 h-4" />
+                    Sign in with Gmail for Free Play
+                  </button>
+                ) : hasPaidPlayAccess ? (
+                  <button
+                    type="button"
+                    onClick={() => onLaunchGame()}
+                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    Full Access · Play Online
+                  </button>
+                ) : freePlayWindowOpen && freePlayRemainingSec > 0 ? (
+                  <button
+                    type="button"
+                    onClick={onStartFreePlay}
+                    className="px-5 py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-bold rounded-md transition-colors flex items-center gap-2 whitespace-nowrap tabular-nums"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    Play Free Now ({formatFreePlayClock(freePlayRemainingSec)} left)
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled
+                    className="px-5 py-2.5 bg-[#18212D] border border-white/15 text-[#9AA7B8] text-sm font-semibold rounded-md flex items-center gap-2 whitespace-nowrap cursor-not-allowed tabular-nums"
+                  >
+                    <Clock className="w-4 h-4" />
+                    {freePlayRemainingSec <= 0
+                      ? '5 Min Used Today · Back at 4 PM'
+                      : `Opens at 4:00 PM (${freePlayOpensInText})`}
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
