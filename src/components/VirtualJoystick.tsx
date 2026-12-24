@@ -56,17 +56,18 @@ export function VirtualJoystick({
     const rect = base.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
+    const radius = Math.max(maxMoveRadius, Math.round(rect.width * 0.34));
     let dx = clientX - cx;
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
-    if (dist > maxMoveRadius) {
-      dx = (dx / dist) * maxMoveRadius;
-      dy = (dy / dist) * maxMoveRadius;
+    if (dist > radius) {
+      dx = (dx / dist) * radius;
+      dy = (dy / dist) * radius;
     }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
     virtualRef.active = true;
-    virtualRef.moveX = dx / maxMoveRadius;
-    virtualRef.moveY = dy / maxMoveRadius;
+    virtualRef.moveX = dx / radius;
+    virtualRef.moveY = dy / radius;
   };
 
   const resetMoveStick = () => {
@@ -157,12 +158,12 @@ export function VirtualJoystick({
   return (
     <div
       data-ui-control="true"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-3 px-4 pb-5 sm:px-6 sm:pb-6 select-none touch-none"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex items-end justify-between gap-2 px-3 pb-5 sm:gap-3 sm:px-6 sm:pb-6 select-none touch-none"
     >
-      {/* Left Side: Separate Player Move Joystick */}
+      {/* Left Side: Larger Separate Car / Player Move Joystick */}
       <div className="pointer-events-auto flex flex-col items-center gap-1.5">
-        <span className="text-[10px] font-mono-num font-semibold uppercase tracking-[0.18em] text-white/75 drop-shadow">
-          Move
+        <span className="text-[10px] font-mono-num font-semibold uppercase tracking-[0.18em] text-white/80 drop-shadow">
+          {inVehicle ? 'Steer / Move' : 'Move'}
         </span>
         <div
           ref={moveBaseRef}
@@ -185,17 +186,23 @@ export function VirtualJoystick({
             }
           }}
           onPointerCancel={resetMoveStick}
-          className={`relative h-28 w-28 sm:h-32 sm:w-32 rounded-full border-2 transition-colors ${
+          className={`relative h-36 w-36 sm:h-40 sm:w-40 rounded-full border-2 transition-colors ${
             moveEngaged
-              ? 'border-[#34D399] bg-[#0B0F14]/75'
-              : 'border-white/25 bg-[#0B0F14]/52'
+              ? 'border-[#34D399] bg-[#0B0F14]/75 shadow-[0_0_24px_rgba(52,211,153,0.28)]'
+              : 'border-white/30 bg-[#0B0F14]/55'
           } flex items-center justify-center backdrop-blur-sm`}
-          aria-label="Separate player movement joystick"
+          aria-label="Enlarged player and car movement joystick"
         >
-          <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full border border-white/10" />
+          {/* Subtle cardinal steering ticks */}
+          <span className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 h-2 w-0.5 rounded-full bg-white/30" />
+          <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 h-2 w-0.5 rounded-full bg-white/30" />
+          <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 w-2 h-0.5 rounded-full bg-white/30" />
+          <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-2 h-0.5 rounded-full bg-white/30" />
+
+          <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full border border-white/12" />
           <div
             ref={moveKnobRef}
-            className="absolute h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#F1F5F9]/90 border-2 border-[#34D399] shadow-lg transition-transform duration-75"
+            className="absolute h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-[#F1F5F9]/92 border-[3px] border-[#34D399] shadow-xl transition-transform duration-75"
             style={{ transform: 'translate(0px, 0px)' }}
           />
         </div>
@@ -238,18 +245,18 @@ export function VirtualJoystick({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               type="button"
               {...bindHoldButton('drift')}
-              className="h-11 px-2.5 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] text-[11px] font-semibold active:bg-white/20 whitespace-nowrap"
+              className="h-12 px-2.5 sm:px-3 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] text-[11px] font-semibold active:bg-white/20 whitespace-nowrap"
             >
               Drift
             </button>
             <button
               type="button"
               {...bindHoldButton('brake')}
-              className="h-11 w-11 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-red-600/80 transition-colors"
+              className="h-12 w-12 rounded-lg bg-[#121821]/88 border border-white/25 text-[#F1F5F9] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-red-600/80 transition-colors"
               aria-label="Brake or reverse"
             >
               <Octagon className="w-3.5 h-3.5" />
@@ -258,7 +265,7 @@ export function VirtualJoystick({
             <button
               type="button"
               {...bindHoldButton('throttle')}
-              className="h-11 w-12 rounded-lg bg-[#E85D2A]/90 border border-[#F26E3C] text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-[#F26E3C] transition-colors"
+              className="h-12 w-[54px] sm:w-14 rounded-lg bg-[#E85D2A]/90 border border-[#F26E3C] text-white flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold active:bg-[#F26E3C] transition-colors"
               aria-label="Accelerate"
             >
               <Gauge className="w-3.5 h-3.5" />
