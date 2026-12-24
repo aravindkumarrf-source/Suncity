@@ -6,7 +6,6 @@ import {
   Clock,
   Copy,
   Crown,
-  ExternalLink,
   Mail,
   Play,
   RefreshCw,
@@ -422,16 +421,6 @@ export function PurchaseModal({
 
                     {upiConfig.note && (
                       <p className="text-[#9AA7B8] leading-snug">{upiConfig.note}</p>
-                    )}
-
-                    {hasValidUpi && (
-                      <a
-                        href={upiLink}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#18212D] hover:bg-[#233041] border border-white/15 rounded-md text-[#F1F5F9] font-semibold transition-colors"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5 text-[#E5A93B]" />
-                        Open UPI App (₹{priceInr})
-                      </a>
                     )}
                   </div>
                 </div>

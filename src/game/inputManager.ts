@@ -9,6 +9,7 @@ export interface VirtualJoystickState {
   drift: boolean;
   boost: boolean;
   fire: boolean;
+  punch: boolean;
   aimActive: boolean;
   aimX: number; // -1..1 rotatable touch aim stick
   aimY: number; // -1..1
@@ -23,6 +24,7 @@ export interface UnifiedInput {
   drift: boolean;
   boost: boolean;
   fire: boolean;
+  punch: boolean;
   enterJustPressed: boolean;
   pauseJustPressed: boolean;
   repairJustPressed: boolean;
@@ -68,6 +70,7 @@ export class InputManager {
     drift: false,
     boost: false,
     fire: false,
+    punch: false,
     aimActive: false,
     aimX: 0,
     aimY: 0,
@@ -179,6 +182,7 @@ export class InputManager {
     let drift = false;
     let boost = false;
     let fire = this.mouseDown;
+    let punch = false;
     let aimX = 0;
     let aimY = 0;
     let hasStickAim = false;
@@ -191,6 +195,7 @@ export class InputManager {
     if (this.keys.has('Space')) drift = true;
     if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) boost = true;
     if (this.keys.has('KeyJ') || this.keys.has('KeyK')) fire = true;
+    if (this.keys.has('KeyQ') || this.keys.has('KeyH')) punch = true;
 
     // 2. Virtual On-Screen Joystick
     if (this.virtual.active || Math.abs(this.virtual.moveX) > 0.05 || Math.abs(this.virtual.moveY) > 0.05) {
@@ -218,6 +223,10 @@ export class InputManager {
     }
     if (this.virtual.fire) {
       fire = true;
+      this.activeControl = 'touch';
+    }
+    if (this.virtual.punch) {
+      punch = true;
       this.activeControl = 'touch';
     }
     if (this.virtual.aimActive && Math.hypot(this.virtual.aimX, this.virtual.aimY) > 0.12) {
@@ -264,6 +273,7 @@ export class InputManager {
       const btnLB = Boolean(gp.buttons[4]?.pressed); // L1 -> Repair nearest
       const btnRB = Boolean(gp.buttons[5]?.pressed); // R1 -> Fire alt
       const btnStart = Boolean(gp.buttons[9]?.pressed); // Start -> Pause
+      const btnR3 = Boolean(gp.buttons[11]?.pressed); // Right stick click -> Punch
 
       if (
         Math.abs(gx) > 0.01 ||
@@ -276,6 +286,7 @@ export class InputManager {
         btnY ||
         btnLB ||
         btnRB ||
+        btnR3 ||
         btnStart
       ) {
         this.activeControl = 'joystick';
@@ -288,6 +299,7 @@ export class InputManager {
       if (btnA) drift = true;
       if (btnY) boost = true;
       if (btnX || btnRB) fire = true;
+      if (btnR3) punch = true;
 
       if (Math.hypot(rx, ry) > 0.15) {
         aimX = rx;
@@ -324,6 +336,7 @@ export class InputManager {
       drift,
       boost,
       fire,
+      punch,
       enterJustPressed,
       pauseJustPressed,
       repairJustPressed,

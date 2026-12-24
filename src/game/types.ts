@@ -170,7 +170,7 @@ export function formatPassRemaining(sec: number): string {
 
 export const TRIAL_PERKS: string[] = [
   `30 days of online access (${DAILY_TAKEDOWN_LIMIT} player takedowns per day rule)`,
-  'Live multiplayer lobby with keyboard, USB & touch controls',
+  'Live multiplayer lobby with dual-stick 360° aim, keyboard & USB controls',
   'Manual monthly renewal via UPI — no auto-debit, upgrade anytime',
 ];
 

@@ -1033,7 +1033,7 @@ function MainApp() {
                     No fixed track — <strong className="text-white">drive anywhere</strong> across 4 districts, steal cars, pull off heists &amp; escape police chases.
                   </p>
                   <p className="text-xs text-[#CBD5E1] pt-1.5 border-t border-white/10">
-                    No download needed · Play with keyboard, USB controller, or touch joystick.
+                    No download needed · Separate Move stick, 360° Aim &amp; Fire stick, keyboard &amp; USB controller.
                   </p>
                 </div>
 
@@ -1129,7 +1129,7 @@ function MainApp() {
                   </span>
                   <span className="flex items-center gap-1.5">
                     <Gamepad2 className="w-3.5 h-3.5 text-[#9AA7B8]" />
-                    {hud.gamepadConnected ? 'Controller detected' : 'USB & Touch joystick ready'}
+                    {hud.gamepadConnected ? 'Controller detected' : 'Dual-stick touch & USB ready'}
                   </span>
                 </div>
               </div>

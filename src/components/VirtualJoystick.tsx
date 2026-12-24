@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CarFront, Crosshair, Flame, Gauge, Octagon } from 'lucide-react';
+import { CarFront, Crosshair, Flame, Gauge, Hand, Octagon } from 'lucide-react';
 import type { VirtualJoystickState } from '../game/inputManager';
 
 interface VirtualJoystickProps {
@@ -41,6 +41,7 @@ export function VirtualJoystick({
       virtualRef.aimX = 0;
       virtualRef.aimY = 0;
       virtualRef.fire = false;
+      virtualRef.punch = false;
       virtualRef.throttle = false;
       virtualRef.brake = false;
       virtualRef.drift = false;
@@ -138,7 +139,7 @@ export function VirtualJoystick({
     setAimEngaged(false);
   };
 
-  const bindHoldButton = (field: 'throttle' | 'brake' | 'drift' | 'boost') => ({
+  const bindHoldButton = (field: 'throttle' | 'brake' | 'drift' | 'boost' | 'punch') => ({
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -218,6 +219,15 @@ export function VirtualJoystick({
                 {inVehicle ? 'Exit' : 'Enter'}
               </button>
             )}
+            <button
+              type="button"
+              {...bindHoldButton('punch')}
+              className="h-11 px-3 rounded-lg bg-[#121821]/88 border border-[#F59E0B]/70 text-[#FDE047] text-xs font-semibold flex items-center gap-1.5 active:bg-[#D97706] active:text-white transition-colors whitespace-nowrap"
+              aria-label="Hand fight punch"
+            >
+              <Hand className="w-4 h-4" />
+              <span>Punch</span>
+            </button>
             <button
               type="button"
               {...bindHoldButton('boost')}

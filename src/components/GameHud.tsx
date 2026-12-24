@@ -414,6 +414,10 @@ export function GameHud({
                 <span>Aim &amp; Fire</span>
                 <span className="font-mono-num text-[#F1F5F9]">Mouse / Aim Stick / Right Stick</span>
               </div>
+              <div className="flex justify-between">
+                <span>Hand Fight (Punch)</span>
+                <span className="font-mono-num text-[#F1F5F9]">Q or H / Punch Btn / R3</span>
+              </div>
             </div>
 
             <div className="flex flex-col gap-2">

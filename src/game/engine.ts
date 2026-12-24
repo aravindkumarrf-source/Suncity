@@ -58,6 +58,27 @@ interface PedEntity {
   panicTimer: number;
 }
 
+interface BotPlayerEntity {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  angle: number;
+  shirt: string;
+  health: number;
+  maxHealth: number;
+  patrolAxis: 'x' | 'y';
+  patrolDir: 1 | -1;
+  hostile: boolean;
+  hostileTimer: number;
+  fireCooldown: number;
+  punchCooldown: number;
+  hitFlash: number;
+  respawnTimer: number;
+  punchAnim: number;
+  punchAngle: number;
+}
+
 interface Bullet {
   x: number;
   y: number;
@@ -68,6 +89,7 @@ interface Bullet {
   color: string;
   shooterId?: string;
   shooterName?: string;
+  botName?: string;
 }
 
 interface Particle {
@@ -246,6 +268,9 @@ export class SunlineEngine {
   private nitro = 100;
   private currentVehicle: VehicleEntity | null = null;
   private fireCooldown = 0;
+  private punchCooldown = 0;
+  private playerPunchAnim = 0;
+  private playerPunchAngle = 0;
   private damageFlash = 0;
   private wanted = 0;
   private escapeTimer = 0;
@@ -271,6 +296,7 @@ export class SunlineEngine {
   // World entities
   private vehicles: VehicleEntity[] = [];
   private peds: PedEntity[] = [];
+  private bots: BotPlayerEntity[] = [];
   private bullets: Bullet[] = [];
   private particles: Particle[] = [];
   private skids: SkidMark[] = [];
@@ -441,6 +467,8 @@ export class SunlineEngine {
     this.lastPvpAttacker = null;
     this.comboText = '';
     this.driftScoreAccum = 0;
+    this.punchCooldown = 0;
+    this.playerPunchAnim = 0;
     this.emitAlert('Back on the strip — fresh ride ready.');
     this.pushHud();
   }
@@ -487,6 +515,7 @@ export class SunlineEngine {
   private initWorld() {
     this.vehicles = [];
     this.peds = [];
+    this.bots = [];
     this.bullets = [];
     this.particles = [];
     this.skids = [];
@@ -629,6 +658,45 @@ export class SunlineEngine {
         panicTimer: 0,
       });
     }
+
+    // Spawn 6 clearly labeled AI rival bots (attack back when provoked)
+    const botRoster: {
+      name: string;
+      x: number;
+      y: number;
+      shirt: string;
+      axis: 'x' | 'y';
+      dir: 1 | -1;
+    }[] = [
+      { name: 'KAI [BOT]', x: 1180, y: 1250, shirt: '#9333EA', axis: 'x', dir: 1 },
+      { name: 'NOVA [BOT]', x: 920, y: 1220, shirt: '#EC4899', axis: 'x', dir: -1 },
+      { name: 'ZED [BOT]', x: 1560, y: 1240, shirt: '#0EA5E9', axis: 'y', dir: 1 },
+      { name: 'VEX [BOT]', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
+      { name: 'RAX [BOT]', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
+      { name: 'SOL [BOT]', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
+    ];
+    botRoster.forEach((b, idx) => {
+      this.bots.push({
+        id: `bot-${idx}`,
+        name: b.name,
+        x: b.x,
+        y: b.y,
+        angle: b.axis === 'x' ? (b.dir === 1 ? 0 : Math.PI) : (b.dir === 1 ? Math.PI / 2 : -Math.PI / 2),
+        shirt: b.shirt,
+        health: 100,
+        maxHealth: 100,
+        patrolAxis: b.axis,
+        patrolDir: b.dir,
+        hostile: false,
+        hostileTimer: 0,
+        fireCooldown: 0.4 + idx * 0.1,
+        punchCooldown: 0,
+        hitFlash: 0,
+        respawnTimer: 0,
+        punchAnim: 0,
+        punchAngle: 0,
+      });
+    });
 
     this.activeHeistIdx = 0;
     this.activeDropoffIdx = 0;
@@ -873,6 +941,7 @@ export class SunlineEngine {
     // Gentle living city camera orbit on Title Screen
     if (this.phase === 'TITLE') {
       this.updateTrafficAndPeds(dt, false);
+      this.updateBots(dt, false);
       const targetX = 1140 + Math.cos(this.timeSec * 0.14) * 280;
       const targetY = 1220 + Math.sin(this.timeSec * 0.11) * 180;
       this.camX += (targetX - this.camX) * dt * 1.4;
@@ -902,6 +971,8 @@ export class SunlineEngine {
     if (this.alertTimer > 0) this.alertTimer -= dt;
     if (this.damageFlash > 0) this.damageFlash -= dt;
     if (this.fireCooldown > 0) this.fireCooldown -= dt;
+    if (this.punchCooldown > 0) this.punchCooldown -= dt;
+    if (this.playerPunchAnim > 0) this.playerPunchAnim -= dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
 
     // Quick vehicle repair/flip key (R or L1)
@@ -1179,8 +1250,83 @@ export class SunlineEngine {
       this.sendWs({ type: 'fx:shot', x: bx, y: by, angle: this.playerAimAngle });
     }
 
-    // Update AI Traffic, Police & Pedestrians
+    // Hand Fighting (Melee Punch — on foot via Q / H / Punch button / R3)
+    if (inp.punch && this.punchCooldown <= 0) {
+      if (this.currentVehicle) {
+        if (this.alertTimer <= 0.6) {
+          this.emitAlert('Exit car (E) to hand-fight.');
+        }
+        this.punchCooldown = 0.45;
+      } else {
+        this.punchCooldown = 0.36;
+        this.playerPunchAnim = 0.22;
+        this.playerPunchAngle = this.playerAimAngle;
+        this.playerAngle = this.playerAimAngle;
+        this.audio.playCrash(0.26);
+
+        const reachX = this.playerX + Math.cos(this.playerAimAngle) * 30;
+        const reachY = this.playerY + Math.sin(this.playerAimAngle) * 30;
+        let landed = false;
+
+        // Punch bots
+        for (const bot of this.bots) {
+          if (bot.respawnTimer > 0) continue;
+          const dPlayer = Math.hypot(bot.x - this.playerX, bot.y - this.playerY);
+          const dReach = Math.hypot(bot.x - reachX, bot.y - reachY);
+          if (dPlayer < 56 || dReach < 44) {
+            bot.health -= 28;
+            bot.hitFlash = 0.18;
+            bot.hostile = true;
+            bot.hostileTimer = 25;
+            const kx = Math.cos(this.playerAimAngle) * 14;
+            const ky = Math.sin(this.playerAimAngle) * 14;
+            const pushed = resolveCircleBuildingCollisions(bot.x + kx, bot.y + ky, 13);
+            bot.x = pushed.x;
+            bot.y = pushed.y;
+            this.spawnSparks(bot.x, bot.y, 7, '#FDE047');
+            this.spawnPopup(bot.x, bot.y - 26, '-28', '#FDE047');
+            this.shake = Math.max(this.shake, 3.6);
+            landed = true;
+            if (bot.health <= 0) {
+              this.defeatBot(bot);
+            }
+          }
+        }
+
+        // Punch vehicles
+        for (const v of this.vehicles) {
+          if (v === this.currentVehicle) continue;
+          if (Math.hypot(v.x - reachX, v.y - reachY) < 48) {
+            v.health -= 12;
+            v.hitFlash = 0.12;
+            this.spawnSparks(reachX, reachY, 5, '#F59E0B');
+            this.shake = Math.max(this.shake, 2.5);
+            if (v.isPolice) this.addWanted(1);
+            landed = true;
+          }
+        }
+
+        // Startle nearby pedestrians
+        for (const p of this.peds) {
+          if (Math.hypot(p.x - reachX, p.y - reachY) < 44) {
+            p.panicTimer = 4.0;
+            const px = Math.cos(this.playerAimAngle) * 12;
+            const py = Math.sin(this.playerAimAngle) * 12;
+            p.x += px;
+            p.y += py;
+            landed = true;
+          }
+        }
+
+        if (!landed) {
+          this.spawnSparks(reachX, reachY, 2, 'rgba(255,255,255,0.6)');
+        }
+      }
+    }
+
+    // Update AI Traffic, Police, Bots & Pedestrians
     this.updateTrafficAndPeds(dt, true);
+    this.updateBots(dt, true);
 
     // Check Heist Objectives
     this.updateObjectives(dt);
@@ -1240,6 +1386,24 @@ export class SunlineEngine {
           }
         }
         if (!hit) {
+          for (const bot of this.bots) {
+            if (bot.respawnTimer > 0) continue;
+            if (Math.hypot(b.x - bot.x, b.y - bot.y) < 18) {
+              bot.health -= 24;
+              bot.hitFlash = 0.16;
+              bot.hostile = true;
+              bot.hostileTimer = 25;
+              this.spawnSparks(b.x, b.y, 7, '#F97316');
+              this.spawnPopup(bot.x, bot.y - 26, '-24', '#FDBA74');
+              if (bot.health <= 0) {
+                this.defeatBot(bot);
+              }
+              hit = true;
+              break;
+            }
+          }
+        }
+        if (!hit) {
           for (const rp of this.remotePlayers.values()) {
             if (Math.hypot(b.x - rp.rx, b.y - rp.ry) < (rp.inVehicle ? 26 : 16)) {
               this.spawnSparks(b.x, b.y, 7, '#FF6B35');
@@ -1250,7 +1414,7 @@ export class SunlineEngine {
         }
         if (hit) this.bullets.splice(i, 1);
       } else {
-        // Enemy police or rival player shot hitting player
+        // Enemy police, bot rival, or human rival player shot hitting player
         if (Math.hypot(b.x - this.playerX, b.y - this.playerY) < (this.currentVehicle ? 26 : 15)) {
           if (b.shooterId && b.shooterName) {
             this.lastPvpAttacker = {
@@ -1262,6 +1426,12 @@ export class SunlineEngine {
               this.currentVehicle ? 8 : 14,
               `Taken down by ${b.shooterName}`,
               true
+            );
+          } else if (b.botName) {
+            this.damagePlayer(
+              this.currentVehicle ? 6 : 10,
+              `Defeated by ${b.botName}`,
+              false
             );
           } else {
             this.damagePlayer(this.currentVehicle ? 5 : 9, 'Cornered by SCPD', false);
@@ -1475,6 +1645,131 @@ export class SunlineEngine {
       }
       if (combatActive && Math.hypot(p.x - this.playerX, p.y - this.playerY) < 90) {
         p.panicTimer = 2.0;
+      }
+    }
+  }
+
+  private defeatBot(bot: BotPlayerEntity) {
+    this.spawnSmoke(bot.x, bot.y, 18, 'rgba(30, 34, 42, 0.72)');
+    this.spawnSparks(bot.x, bot.y, 14, '#F59E0B');
+    this.audio.playCrash(0.8);
+    this.cash += 350;
+    this.sessionCash += 350;
+    this.score += 300;
+    this.sessionScore += 300;
+    this.respect += 60;
+    this.totalTakedowns += 1;
+    this.spawnPopup(bot.x, bot.y - 34, '+$350 Bot KO', '#34D399');
+    this.emitAlert(`Knocked out ${bot.name} (+$350)`);
+    this.callbacks.onProgressSave({
+      cash: this.cash,
+      score: this.score,
+      respect: this.respect,
+      heistsCompleted: this.heistsCompleted,
+      escapesCompleted: this.escapesCompleted,
+    });
+    bot.respawnTimer = 10;
+    bot.hostile = false;
+    bot.hostileTimer = 0;
+    bot.health = 0;
+  }
+
+  private updateBots(dt: number, combatActive: boolean) {
+    for (const bot of this.bots) {
+      if (bot.hitFlash > 0) bot.hitFlash -= dt;
+      if (bot.fireCooldown > 0) bot.fireCooldown -= dt;
+      if (bot.punchCooldown > 0) bot.punchCooldown -= dt;
+      if (bot.punchAnim > 0) bot.punchAnim -= dt;
+
+      if (bot.respawnTimer > 0) {
+        bot.respawnTimer -= dt;
+        if (bot.respawnTimer <= 0) {
+          bot.health = bot.maxHealth;
+          bot.hostile = false;
+          bot.hostileTimer = 0;
+          const rx = ROAD_X[Math.floor(Math.random() * ROAD_X.length)];
+          const ry = ROAD_Y[Math.floor(Math.random() * ROAD_Y.length)];
+          const safe = resolveCircleBuildingCollisions(rx + (Math.random() < 0.5 ? 74 : -74), ry + (Math.random() < 0.5 ? 74 : -74), 13);
+          bot.x = safe.x;
+          bot.y = safe.y;
+        }
+        continue;
+      }
+
+      if (bot.hostile && combatActive) {
+        bot.hostileTimer -= dt;
+        if (bot.hostileTimer <= 0) {
+          bot.hostile = false;
+          continue;
+        }
+
+        const dx = this.playerX - bot.x;
+        const dy = this.playerY - bot.y;
+        const dist = Math.hypot(dx, dy);
+        bot.angle = Math.atan2(dy, dx);
+
+        // Chase player (close in for punch or strafe-distance while shooting)
+        const desiredDist = this.currentVehicle ? 140 : 42;
+        if (dist > desiredDist) {
+          const chaseSpd = dist > 160 ? 148 : 112;
+          bot.x += Math.cos(bot.angle) * chaseSpd * dt;
+          bot.y += Math.sin(bot.angle) * chaseSpd * dt;
+          const col = resolveCircleBuildingCollisions(bot.x, bot.y, 13);
+          bot.x = col.x;
+          bot.y = col.y;
+        }
+
+        // Retaliate with hand fighting up close
+        if (dist < 56 && bot.punchCooldown <= 0) {
+          bot.punchCooldown = 0.85;
+          bot.punchAnim = 0.22;
+          bot.punchAngle = bot.angle;
+          this.audio.playCrash(0.22);
+          this.spawnSparks(this.playerX, this.playerY, 4, '#EF4444');
+          this.damagePlayer(
+            this.currentVehicle ? 5 : 9,
+            `Defeated by ${bot.name}`,
+            false
+          );
+        } else if (dist >= 56 && dist < 360 && bot.fireCooldown <= 0) {
+          // Retaliate with firearm at medium range
+          bot.fireCooldown = 0.95;
+          const shotA = bot.angle + (Math.random() - 0.5) * 0.14;
+          const bx = bot.x + Math.cos(shotA) * 18;
+          const by = bot.y + Math.sin(shotA) * 18;
+          this.bullets.push({
+            x: bx,
+            y: by,
+            vx: Math.cos(shotA) * 620,
+            vy: Math.sin(shotA) * 620,
+            life: 0.68,
+            fromPlayer: false,
+            color: '#FB923C',
+            botName: bot.name,
+          });
+          this.spawnSparks(bx, by, 2, '#F97316');
+          this.audio.playShot();
+        }
+      } else {
+        // Calm sidewalk/roadside patrol
+        const patrolSpd = 66;
+        if (bot.patrolAxis === 'x') {
+          bot.x += bot.patrolDir * patrolSpd * dt;
+          bot.angle = bot.patrolDir === 1 ? 0 : Math.PI;
+          if (bot.x > 2680) bot.patrolDir = -1;
+          if (bot.x < 420) bot.patrolDir = 1;
+        } else {
+          bot.y += bot.patrolDir * patrolSpd * dt;
+          bot.angle = bot.patrolDir === 1 ? Math.PI / 2 : -Math.PI / 2;
+          if (bot.y > 2120) bot.patrolDir = -1;
+          if (bot.y < 280) bot.patrolDir = 1;
+        }
+        const col = resolveCircleBuildingCollisions(bot.x, bot.y, 13);
+        bot.x = col.x;
+        bot.y = col.y;
+        if (col.collided) {
+          bot.patrolDir = bot.patrolDir === 1 ? -1 : 1;
+        }
       }
     }
   }
@@ -1833,6 +2128,60 @@ export class SunlineEngine {
       ctx.fillText(label, rp.rx, rp.ry - 29);
     }
 
+    // AI Rival Bot Players (clearly labeled [BOT])
+    for (const bot of this.bots) {
+      if (bot.respawnTimer > 0) continue;
+
+      if (bot.hostile) {
+        const ringPulse = 0.5 + 0.5 * Math.sin(this.timeSec * 8);
+        ctx.save();
+        ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + ringPulse * 0.45})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(bot.x, bot.y, 19 + ringPulse * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      this.drawOnFootPlayer(
+        ctx,
+        bot.x,
+        bot.y,
+        bot.angle,
+        bot.hitFlash > 0 ? '#FFFFFF' : bot.shirt,
+        bot.angle
+      );
+
+      if (bot.punchAnim > 0) {
+        this.drawPunchArc(ctx, bot.x, bot.y, bot.punchAngle, bot.punchAnim / 0.22, '#F87171');
+      }
+
+      // Floating [BOT] nameplate
+      ctx.font = '700 10px Manrope, sans-serif';
+      const label = bot.name;
+      const tw = ctx.measureText(label).width;
+      const tagX = bot.x - tw / 2 - 5;
+      const tagY = bot.y - 38;
+      ctx.fillStyle = bot.hostile ? 'rgba(69, 10, 10, 0.92)' : 'rgba(15, 23, 42, 0.82)';
+      ctx.fillRect(tagX, tagY, tw + 10, 15);
+      ctx.strokeStyle = bot.hostile ? 'rgba(239, 68, 68, 0.9)' : 'rgba(148, 163, 184, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tagX, tagY, tw + 10, 15);
+      ctx.fillStyle = bot.hostile ? '#FCA5A5' : '#E2E8F0';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, bot.x, bot.y - 27);
+
+      // Compact HP bar when damaged or hostile
+      if (bot.hostile || bot.health < bot.maxHealth) {
+        const bw = 32;
+        const hpRatio = Math.max(0, bot.health / bot.maxHealth);
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        ctx.fillRect(bot.x - bw / 2, bot.y - 21, bw, 4);
+        ctx.fillStyle = bot.hostile ? '#EF4444' : '#F59E0B';
+        ctx.fillRect(bot.x - bw / 2, bot.y - 21, bw * hpRatio, 4);
+      }
+    }
+
     // All Vehicles
     for (const v of this.vehicles) {
       const isBoost = v === this.currentVehicle && this.playerIsBoosting;
@@ -1854,6 +2203,16 @@ export class SunlineEngine {
     // Local On-Foot Player
     if (!this.currentVehicle) {
       this.drawOnFootPlayer(ctx, this.playerX, this.playerY, this.playerAngle, '#E85D2A', this.playerAimAngle);
+      if (this.playerPunchAnim > 0) {
+        this.drawPunchArc(
+          ctx,
+          this.playerX,
+          this.playerY,
+          this.playerPunchAngle,
+          this.playerPunchAnim / 0.22,
+          '#FDE047'
+        );
+      }
     }
 
     // Live Rotatable Aim Sightline (visible while aiming/shooting on foot or from vehicle)
@@ -2066,6 +2425,34 @@ export class SunlineEngine {
     void angle;
   }
 
+  private drawPunchArc(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    angle: number,
+    progress: number,
+    color: string
+  ) {
+    const t = Math.max(0, Math.min(1, progress));
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.25 + t * 0.7;
+    ctx.lineWidth = 4 + t * 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(4, 0, 26 + (1 - t) * 8, -0.78, 0.78);
+    ctx.stroke();
+
+    // Extended punch fist dot
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(24 + (1 - t) * 10, 0, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   private drawVehicle(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -2227,6 +2614,15 @@ export class SunlineEngine {
           mctx.fill();
         }
       }
+    }
+
+    // AI Bot rivals (amber/purple calm, red when hostile)
+    for (const bot of this.bots) {
+      if (bot.respawnTimer > 0) continue;
+      mctx.fillStyle = bot.hostile ? '#EF4444' : '#C084FC';
+      mctx.beginPath();
+      mctx.arc(bot.x * scaleX, bot.y * scaleY, 2.8, 0, Math.PI * 2);
+      mctx.fill();
     }
 
     // Remote online players

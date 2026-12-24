@@ -334,7 +334,7 @@ export function WebsiteSections({
                     Any Device
                   </div>
                   <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
-                    No download needed — <strong className="text-white">keyboard, joystick, or touch</strong>.
+                    No download needed — <strong className="text-white">keyboard, controller, or dual-stick touch</strong>.
                   </p>
                 </div>
               </div>
@@ -1034,9 +1034,13 @@ export function WebsiteSections({
                 <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
                 <dd className="font-mono-num text-[#F1F5F9]">E or F</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between border-b border-white/6 pb-2">
                 <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
                 <dd className="font-mono-num text-[#F1F5F9]">Mouse + Click / J</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#9AA7B8]">Hand Fight (Punch)</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">Q or H</dd>
               </div>
             </dl>
           </div>
@@ -1064,9 +1068,13 @@ export function WebsiteSections({
                 <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
                 <dd className="font-mono-num text-[#F1F5F9]">B (○)</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex justify-between border-b border-white/6 pb-2">
                 <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Right Stick + X</dd>
+                <dd className="font-mono-num text-[#F1F5F9]">Right Stick (360°) + X / RB</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[#9AA7B8]">Hand Fight (Punch)</dt>
+                <dd className="font-mono-num text-[#F1F5F9]">R3 (Stick Click)</dd>
               </div>
             </dl>
           </div>
@@ -1076,10 +1084,10 @@ export function WebsiteSections({
             <div className="space-y-3">
               <div className="flex items-center gap-2.5 text-[#F1F5F9]">
                 <Smartphone className="w-5 h-5 text-[#34D399]" />
-                <h3 className="font-display text-2xl font-bold">On-Screen Joystick</h3>
+                <h3 className="font-display text-2xl font-bold">On-Screen Dual Sticks</h3>
               </div>
               <p className="text-sm text-[#9AA7B8] leading-relaxed">
-                No controller plugged in? Toggle the virtual analog thumbstick inside the HUD to steer and drive with touch or mouse anywhere on screen.
+                Separate left <strong className="text-[#F1F5F9]">MOVE</strong> stick and right <strong className="text-[#FF8A5B]">AIM &amp; FIRE</strong> stick — drag 360° to rotate and shoot with a live laser sight, plus a dedicated <strong className="text-[#FDE047]">Punch</strong> button for hand fighting and Gas, Rev, Drift, Boost &amp; Enter.
               </p>
             </div>
             <button
@@ -1087,7 +1095,7 @@ export function WebsiteSections({
               onClick={() => onLaunchGame(true)}
               className="w-full py-2.5 bg-[#18212D] hover:bg-[#243245] border border-white/12 text-[#F1F5F9] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
             >
-              Launch with Virtual Joystick
+              Launch with Dual-Stick Controls
             </button>
           </div>
         </div>
