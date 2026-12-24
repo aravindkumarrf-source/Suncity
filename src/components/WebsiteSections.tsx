@@ -236,7 +236,7 @@ export function WebsiteSections({
 
   return (
     <div className="bg-[#0B0F14] text-[#F1F5F9]">
-      {/* Section 0: Monthly Subscription (Rs 73/mo) or Founders Edition (Rs 791) */}
+      {/* Section 0: Monthly Subscription (Rs 13/mo) or Founders Edition (Rs 791) */}
       <section id="buy" className="max-w-6xl mx-auto px-6 py-20">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
@@ -348,7 +348,7 @@ export function WebsiteSections({
         </div>
 
         <div className="grid md:grid-cols-2 gap-6 items-stretch">
-          {/* Monthly Subscription (Rs 73/mo) */}
+          {/* Monthly Subscription (Rs 13/mo) */}
           <div className="bg-[#121821] border border-white/10 rounded-lg p-6 sm:p-7 flex flex-col justify-between gap-6">
             <div className="space-y-4">
               <div className="flex items-baseline justify-between gap-4">

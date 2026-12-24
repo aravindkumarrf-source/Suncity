@@ -130,7 +130,7 @@ export interface PlayerProfile {
 
 export type LicenseEdition = 'trial' | 'full';
 
-export const GAME_TRIAL_PRICE_INR = 73;
+export const GAME_TRIAL_PRICE_INR = 13;
 export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription)
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
