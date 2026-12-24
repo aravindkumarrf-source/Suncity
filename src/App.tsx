@@ -5,6 +5,7 @@ import {
   approveUpiOrder,
   auth,
   ensurePlayerProfile,
+  fetchDailyFreePlay,
   fetchGameLicense,
   fetchLeaderboard,
   fetchMyOrders,
@@ -13,6 +14,7 @@ import {
   fetchStoreUpiConfig,
   recordGameSession,
   rejectUpiOrder,
+  saveDailyFreePlay,
   saveGarageSelection,
   savePlayerProgress,
   saveStoreUpiConfig,
@@ -186,43 +188,6 @@ function saveDailyTakedowns(uid: string | undefined, count: number): void {
   }
 }
 
-interface StoredFreePlay {
-  dateKey: string;
-  usedSec: number;
-}
-
-function dailyFreePlayKey(uid: string | undefined): string {
-  return `sunline_free_play_v1_${uid ?? 'guest'}`;
-}
-
-function loadDailyFreePlayUsedSec(uid: string | undefined): number {
-  if (!uid) return 0;
-  try {
-    const raw = window.localStorage.getItem(dailyFreePlayKey(uid));
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw) as Partial<StoredFreePlay>;
-    if (parsed.dateKey !== getLocalDateKey()) return 0;
-    return typeof parsed.usedSec === 'number'
-      ? Math.max(0, Math.min(FREE_PLAY_DURATION_SEC, Math.floor(parsed.usedSec)))
-      : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveDailyFreePlayUsedSec(uid: string | undefined, usedSec: number): void {
-  if (!uid) return;
-  try {
-    const payload: StoredFreePlay = {
-      dateKey: getLocalDateKey(),
-      usedSec: Math.max(0, Math.min(FREE_PLAY_DURATION_SEC, Math.floor(usedSec))),
-    };
-    window.localStorage.setItem(dailyFreePlayKey(uid), JSON.stringify(payload));
-  } catch {
-    // Ignore storage quota/privacy errors
-  }
-}
-
 function resolveOwnerFounderLicense(
   account: User,
   existing: GameLicense | null
@@ -349,26 +314,46 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit & 5-minute free play window (4:00 PM – 9:00 PM local time)
+  // Daily 10-takedown PvP limit & Firestore-backed 5-minute free play window (4:00 PM – 9:00 PM local time)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
   const [resetInText, setResetInText] = useState(() => formatUntilTomorrow());
   const [freePlayUsedSec, setFreePlayUsedSec] = useState(0);
+  const [freePlayLoaded, setFreePlayLoaded] = useState(false);
   const [freePlayWindowOpen, setFreePlayWindowOpen] = useState(() => isFreePlayWindowOpen());
   const [freePlayOpensInText, setFreePlayOpensInText] = useState(() => formatUntilFreePlayWindow());
   const [freePlayNotice, setFreePlayNotice] = useState('');
   const [isFreePlaySession, setIsFreePlaySession] = useState(false);
   const dailyDateRef = useRef(getLocalDateKey());
   const userUidRef = useRef<string | undefined>(undefined);
+  const freePlayUsedRef = useRef(0);
+  const lastSyncedFreePlayRef = useRef(0);
+
+  const flushFreePlayUsage = useCallback((force = false) => {
+    const uid = userUidRef.current;
+    if (!uid) return;
+    const used = freePlayUsedRef.current;
+    if (used <= 0) return;
+    if (!force && used - lastSyncedFreePlayRef.current < 15) return;
+    lastSyncedFreePlayRef.current = used;
+    void saveDailyFreePlay(uid, dailyDateRef.current, used).catch(() => {
+      // Logged in handleFirestoreError
+    });
+  }, []);
 
   useEffect(() => {
     userUidRef.current = user?.uid;
     setDailyTakedownsUsed(loadDailyTakedowns(user?.uid));
-    setFreePlayUsedSec(loadDailyFreePlayUsedSec(user?.uid));
     setDailyResetNotice('');
     setFreePlayNotice('');
     setIsFreePlaySession(false);
     dailyDateRef.current = getLocalDateKey();
+    if (!user?.uid) {
+      freePlayUsedRef.current = 0;
+      lastSyncedFreePlayRef.current = 0;
+      setFreePlayUsedSec(0);
+      setFreePlayLoaded(false);
+    }
   }, [user?.uid]);
 
   useEffect(() => {
@@ -377,11 +362,22 @@ function MainApp() {
       if (today !== dailyDateRef.current) {
         dailyDateRef.current = today;
         setDailyTakedownsUsed(0);
-        setFreePlayUsedSec(0);
         setDailyResetNotice('');
         setFreePlayNotice('');
         saveDailyTakedowns(userUidRef.current, 0);
-        saveDailyFreePlayUsedSec(userUidRef.current, 0);
+        freePlayUsedRef.current = 0;
+        lastSyncedFreePlayRef.current = 0;
+        setFreePlayUsedSec(0);
+        const uid = userUidRef.current;
+        if (uid) {
+          void fetchDailyFreePlay(uid, today)
+            .then((rec) => {
+              freePlayUsedRef.current = rec.usedSec;
+              lastSyncedFreePlayRef.current = rec.usedSec;
+              setFreePlayUsedSec(rec.usedSec);
+            })
+            .catch(() => {});
+        }
       }
       setResetInText(formatUntilTomorrow());
       setFreePlayWindowOpen(isFreePlayWindowOpen());
@@ -389,6 +385,22 @@ function MainApp() {
     }, 15000);
     return () => window.clearInterval(timer);
   }, []);
+
+  // Flush free play seconds to Firestore if user switches tab or closes the page
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') {
+        flushFreePlayUsage(true);
+      }
+    };
+    const onPageHide = () => flushFreePlayUsage(true);
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+    };
+  }, [flushFreePlayUsage]);
 
   useEffect(() => {
     profileRef.current = profile;
@@ -498,12 +510,17 @@ function MainApp() {
       if (nextUser) {
         setLicenseLoading(true);
         try {
-          const [p, lic] = await Promise.all([
+          const [p, lic, fp] = await Promise.all([
             ensurePlayerProfile(nextUser),
             fetchGameLicense(nextUser.uid),
+            fetchDailyFreePlay(nextUser.uid, getLocalDateKey()),
           ]);
           setProfile(p);
           setLicense(resolveOwnerFounderLicense(nextUser, lic));
+          freePlayUsedRef.current = fp.usedSec;
+          lastSyncedFreePlayRef.current = fp.usedSec;
+          setFreePlayUsedSec(fp.usedSec);
+          setFreePlayLoaded(true);
           setAuthError('');
           void loadSessions(nextUser.uid);
           void loadLeaderboard();
@@ -814,7 +831,7 @@ function MainApp() {
   const dailyLivesLeft = Math.max(0, DAILY_TAKEDOWN_LIMIT - dailyTakedownsUsed);
   const isDailyLocked = dailyLivesLeft <= 0;
 
-  // Countdown tick while a logged-in non-paid user is actively playing free play time
+  // Countdown tick while a logged-in non-paid user is actively playing free play time (synced to Firestore)
   useEffect(() => {
     if (!isFreePlaySession || !isPlayingView || hasValidPlayAccess || hud.phase !== 'PLAYING') {
       return;
@@ -823,6 +840,7 @@ function MainApp() {
       const windowOpenNow = isFreePlayWindowOpen();
       setFreePlayWindowOpen(windowOpenNow);
       if (!windowOpenNow) {
+        flushFreePlayUsage(true);
         setFreePlayOpensInText(formatUntilFreePlayWindow());
         setIsFreePlaySession(false);
         setIsPlayingView(false);
@@ -832,14 +850,15 @@ function MainApp() {
         );
         return;
       }
-      setFreePlayUsedSec((prev) => {
-        const next = Math.min(FREE_PLAY_DURATION_SEC, prev + 1);
-        saveDailyFreePlayUsedSec(userUidRef.current, next);
-        return next;
-      });
+      const next = Math.min(FREE_PLAY_DURATION_SEC, freePlayUsedRef.current + 1);
+      freePlayUsedRef.current = next;
+      setFreePlayUsedSec(next);
+      if (next - lastSyncedFreePlayRef.current >= 15) {
+        flushFreePlayUsage(false);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase]);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase, flushFreePlayUsage]);
 
   // End active free play session cleanly as soon as the 5-minute allowance is used up
   useEffect(() => {
@@ -851,6 +870,7 @@ function MainApp() {
     ) {
       return;
     }
+    flushFreePlayUsage(true);
     setIsFreePlaySession(false);
     setIsPlayingView(false);
     engineRef.current?.pauseGame();
@@ -860,9 +880,9 @@ function MainApp() {
     setPurchasePlan('trial');
     setPurchaseError('');
     setPurchaseOpen(true);
-  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, freePlayUsedSec]);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, freePlayUsedSec, flushFreePlayUsage]);
 
-  const handleStartFreePlay = () => {
+  const handleStartFreePlay = async () => {
     if (!user) {
       void handleSignIn();
       return;
@@ -881,7 +901,22 @@ function MainApp() {
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
-    if (freePlayRemainingSec <= 0) {
+    // Always re-check latest DB value before entering so multi-device usage stays in sync
+    let latestUsed = freePlayUsedRef.current;
+    try {
+      const latest = await fetchDailyFreePlay(user.uid, getLocalDateKey());
+      latestUsed = Math.max(latestUsed, latest.usedSec);
+      freePlayUsedRef.current = latestUsed;
+      lastSyncedFreePlayRef.current = latest.usedSec;
+      setFreePlayUsedSec(latestUsed);
+      setFreePlayLoaded(true);
+    } catch {
+      if (!freePlayLoaded) {
+        setFreePlayNotice('Could not verify your daily free play time. Please try again in a moment.');
+        return;
+      }
+    }
+    if (latestUsed >= FREE_PLAY_DURATION_SEC) {
       setFreePlayNotice(
         'You already used your 5-minute free session today. Come back tomorrow (4:00 PM – 9:00 PM) or unlock a plan to play 24/7.'
       );
@@ -935,6 +970,9 @@ function MainApp() {
   };
 
   const handleExitToSite = () => {
+    if (isFreePlaySession) {
+      flushFreePlayUsage(true);
+    }
     engineRef.current?.pauseGame();
     setIsPlayingView(false);
     setIsFreePlaySession(false);

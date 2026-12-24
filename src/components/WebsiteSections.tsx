@@ -428,7 +428,7 @@ export function WebsiteSections({
                 <p className="text-xs text-[#9AA7B8] leading-relaxed">
                   {isSignedIn && hasPaidPlayAccess
                     ? 'Your active membership already includes unlimited 24/7 play.'
-                    : 'Login required. Timer runs only while you are actively playing inside the city.'}
+                    : 'Saved to your account across devices. Timer runs only while actively playing.'}
                 </p>
               </div>
 

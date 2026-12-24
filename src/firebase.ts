@@ -27,6 +27,7 @@ import firebaseConfig from '../firebase-applet-config.json';
 import {
   DEFAULT_OWNER_QR_PATH,
   DEFAULT_UPI_CONFIG,
+  FREE_PLAY_DURATION_SEC,
   GAME_PRICE_INR,
   GAME_TRIAL_DURATION_SEC,
   GAME_TRIAL_PRICE_INR,
@@ -117,6 +118,7 @@ void testConnection();
 
 // Blueprint validation constants
 const ID_RE = /^[a-zA-Z0-9_\-]+$/;
+const DATE_KEY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const VALID_VEHICLES: Set<VehicleId> = new Set([
   'coupe',
@@ -605,6 +607,74 @@ export async function fetchGameLicense(uid: string): Promise<GameLicense | null>
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, licensePath);
+  }
+}
+
+export async function fetchDailyFreePlay(
+  uid: string,
+  todayDateKey: string
+): Promise<{ dateKey: string; usedSec: number }> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) {
+    return { dateKey: todayDateKey, usedSec: 0 };
+  }
+  const path = `players/${uid}/private/freePlay`;
+  try {
+    const snap = await getDoc(doc(db, 'players', uid, 'private', 'freePlay'));
+    if (!snap.exists()) {
+      return { dateKey: todayDateKey, usedSec: 0 };
+    }
+    const data = snap.data();
+    const storedDate = typeof data.dateKey === 'string' && DATE_KEY_RE.test(data.dateKey)
+      ? data.dateKey
+      : '';
+    const storedUsed = clampInt(Number(data.usedSec), 0, FREE_PLAY_DURATION_SEC);
+    if (storedDate === todayDateKey) {
+      return { dateKey: storedDate, usedSec: storedUsed };
+    }
+    // If stored date is in the future (device clock skewed backward), honor stored usage to prevent bypass
+    if (storedDate > todayDateKey) {
+      return { dateKey: storedDate, usedSec: storedUsed };
+    }
+    return { dateKey: todayDateKey, usedSec: 0 };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveDailyFreePlay(
+  uid: string,
+  dateKey: string,
+  usedSec: number
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) return;
+  if (!DATE_KEY_RE.test(dateKey)) return;
+  const safeUsed = clampInt(usedSec, 0, FREE_PLAY_DURATION_SEC);
+  const path = `players/${uid}/private/freePlay`;
+  const ref = doc(db, 'players', uid, 'private', 'freePlay');
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid,
+        dateKey,
+        usedSec: safeUsed,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    const existingData = snap.data();
+    const existingDate = typeof existingData.dateKey === 'string' ? existingData.dateKey : '';
+    const existingUsed = clampInt(Number(existingData.usedSec), 0, FREE_PLAY_DURATION_SEC);
+    // Respect monotonic rule: never roll back date or lower usedSec on the same day
+    if (dateKey < existingDate) return;
+    if (dateKey === existingDate && safeUsed <= existingUsed) return;
+    await updateDoc(ref, {
+      dateKey,
+      usedSec: safeUsed,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

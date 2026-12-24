@@ -131,6 +131,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDailyFreePlay(data, userId) {
+      return data.keys().hasAll(['uid', 'dateKey', 'usedSec', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'usedSec', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.dateKey is string
+        && data.dateKey.size() == 10
+        && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.usedSec is number
+        && data.usedSec >= 0
+        && data.usedSec <= 300
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRunSession(data) {
       return data.keys().hasAll([
           'uid',
@@ -369,10 +384,10 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // ---- Strictly Isolated Private Account PII & Owner-Activated License ----
+      // ---- Strictly Isolated Private Account PII, Free Play Quota & Owner-Activated License ----
       match /private/{docId} {
         allow get: if isValidId(userId)
-          && ((isOwner(userId) && (docId == 'account' || docId == 'license'))
+          && ((isOwner(userId) && (docId == 'account' || docId == 'license' || docId == 'freePlay'))
               || (isStoreOwner() && docId == 'license'));
         allow list: if false;
 
@@ -384,6 +399,12 @@ service cloud.firestore {
               && isValidPrivateAccount(incoming())
               && incoming().createdAt == request.time
               && incoming().updatedAt == request.time)
+            || (docId == 'freePlay'
+              && isVerified()
+              && isOwner(userId)
+              && isValidDailyFreePlay(incoming(), userId)
+              && incoming().updatedAt == request.time
+              && exists(/databases/$(database)/documents/players/$(userId)))
             || (docId == 'license'
               && isStoreOwner()
               && isValidGameLicense(incoming(), userId)
@@ -400,6 +421,17 @@ service cloud.firestore {
               && incoming().createdAt == existing().createdAt
               && incoming().updatedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+            || (docId == 'freePlay'
+              && isVerified()
+              && isOwner(userId)
+              && isValidDailyFreePlay(incoming(), userId)
+              && incoming().uid == existing().uid
+              && incoming().updatedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'usedSec', 'updatedAt'])
+              && (
+                (incoming().dateKey == existing().dateKey && incoming().usedSec >= existing().usedSec)
+                || incoming().dateKey > existing().dateKey
+              ))
             || (docId == 'license'
               && isStoreOwner()
               && (existing().edition == 'trial' || incoming().edition == 'full')
