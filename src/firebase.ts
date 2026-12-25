@@ -32,6 +32,7 @@ import {
   GAME_TRIAL_DURATION_SEC,
   GAME_TRIAL_PRICE_INR,
   generateFixedPlayerIdentity,
+  getIstDateKey,
   MAX_QR_DATA_URL_LEN,
   OWNER_FIXED_DISPLAY_NAME,
   OWNER_FIXED_GENDER,
@@ -704,8 +705,14 @@ export async function fetchGameLicense(uid: string): Promise<GameLicense | null>
   if (!auth.currentUser || auth.currentUser.uid !== uid) return null;
   if (!ID_RE.test(uid)) return null;
   const licensePath = `players/${uid}/private/license`;
+  const licenseRef = doc(db, 'players', uid, 'private', 'license');
   try {
-    const snap = await getDoc(doc(db, 'players', uid, 'private', 'license'));
+    let snap;
+    try {
+      snap = await getDocFromServer(licenseRef);
+    } catch {
+      snap = await getDoc(licenseRef);
+    }
     if (!snap.exists()) return null;
     const data = snap.data();
     const edition: LicenseEdition = data.edition === 'trial' ? 'trial' : 'full';
@@ -731,28 +738,40 @@ export async function fetchGameLicense(uid: string): Promise<GameLicense | null>
 
 export async function fetchDailyFreePlay(
   uid: string,
-  todayDateKey: string
+  serverDateKey: string
 ): Promise<{ dateKey: string; usedSec: number }> {
   if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) {
-    return { dateKey: todayDateKey, usedSec: 0 };
+    return { dateKey: serverDateKey, usedSec: 0 };
   }
   const path = `players/${uid}/private/freePlay`;
+  const ref = doc(db, 'players', uid, 'private', 'freePlay');
   try {
-    const snap = await getDoc(doc(db, 'players', uid, 'private', 'freePlay'));
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
     if (!snap.exists()) {
-      return { dateKey: todayDateKey, usedSec: 0 };
+      return { dateKey: serverDateKey, usedSec: 0 };
     }
     const data = snap.data();
-    const storedDate = typeof data.dateKey === 'string' && DATE_KEY_RE.test(data.dateKey)
-      ? data.dateKey
-      : todayDateKey;
+    const updatedMs =
+      typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : null;
+    // Derive the last played day from the Firebase server timestamp in IST (never trust device clock)
+    const storedServerDate =
+      updatedMs !== null
+        ? getIstDateKey(updatedMs)
+        : typeof data.dateKey === 'string' && DATE_KEY_RE.test(data.dateKey)
+        ? data.dateKey
+        : serverDateKey;
     const storedUsed = clampInt(Number(data.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // Daily 15-minute free play: resets to 0 on every new calendar day
-    if (storedDate < todayDateKey) {
-      return { dateKey: todayDateKey, usedSec: 0 };
+    // Daily 15-minute free play: resets to 0 after 12:00 AM IST on the server clock
+    if (storedServerDate < serverDateKey) {
+      return { dateKey: serverDateKey, usedSec: 0 };
     }
     return {
-      dateKey: storedDate,
+      dateKey: storedServerDate,
       usedSec: storedUsed,
     };
   } catch (error) {
@@ -762,11 +781,11 @@ export async function fetchDailyFreePlay(
 
 export async function saveDailyFreePlay(
   uid: string,
-  dateKey: string,
+  serverDateKey: string,
   usedSec: number
 ): Promise<void> {
   if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) return;
-  if (!DATE_KEY_RE.test(dateKey)) return;
+  if (!DATE_KEY_RE.test(serverDateKey)) return;
   const safeUsed = clampInt(usedSec, 0, FREE_PLAY_DURATION_SEC);
   const path = `players/${uid}/private/freePlay`;
   const ref = doc(db, 'players', uid, 'private', 'freePlay');
@@ -775,20 +794,29 @@ export async function saveDailyFreePlay(
     if (!snap.exists()) {
       await setDoc(ref, {
         uid,
-        dateKey,
+        dateKey: serverDateKey,
         usedSec: safeUsed,
         updatedAt: serverTimestamp(),
       });
       return;
     }
     const existingData = snap.data();
-    const existingDate = typeof existingData.dateKey === 'string' ? existingData.dateKey : '';
+    const existingUpdatedMs =
+      typeof existingData.updatedAt?.toMillis === 'function'
+        ? existingData.updatedAt.toMillis()
+        : null;
+    const existingServerDate =
+      existingUpdatedMs !== null
+        ? getIstDateKey(existingUpdatedMs)
+        : typeof existingData.dateKey === 'string'
+        ? existingData.dateKey
+        : '';
     const existingUsed = clampInt(Number(existingData.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // Never roll back to an earlier date; reset allowed when moving to a new calendar day
-    if (dateKey < existingDate) return;
-    if (dateKey === existingDate && safeUsed <= existingUsed) return;
+    // Never roll back before the server's last recorded IST day; same day must be monotonic
+    if (existingServerDate && serverDateKey < existingServerDate) return;
+    if (serverDateKey === existingServerDate && safeUsed <= existingUsed) return;
     await updateDoc(ref, {
-      dateKey,
+      dateKey: serverDateKey,
       usedSec: safeUsed,
       updatedAt: serverTimestamp(),
     });

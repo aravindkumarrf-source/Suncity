@@ -463,7 +463,7 @@ export function WebsiteSections({
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">
                   {isSignedIn && hasPaidPlayAccess
                     ? 'Your active membership already includes unlimited 24/7 play.'
-                    : 'Every Gmail account receives 15 free minutes daily. Refills automatically at midnight.'}
+                    : 'Every Gmail account receives 15 free minutes daily. Resets at 12:00 AM IST (server time).'}
                 </p>
               </div>
 

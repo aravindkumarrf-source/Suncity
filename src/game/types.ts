@@ -203,6 +203,26 @@ export function formatFreePlayClock(sec: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+export const IST_OFFSET_MS = 19800 * 1000; // UTC+5:30 (India Standard Time)
+
+export function getIstDateKey(epochMs: number): string {
+  const ist = new Date(epochMs + IST_OFFSET_MS);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(ist.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatUntilNextIstMidnight(epochMs: number): string {
+  const istMs = epochMs + IST_OFFSET_MS;
+  const dayMs = 86400 * 1000;
+  const nextMidnightIstMs = (Math.floor(istMs / dayMs) + 1) * dayMs;
+  const diffMin = Math.max(1, Math.ceil((nextMidnightIstMs - istMs) / 60000));
+  const h = Math.floor(diffMin / 60);
+  const m = diffMin % 60;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
 export function getLocalDateKey(now = new Date()): string {
   const y = now.getFullYear();
   const m = String(now.getMonth() + 1).padStart(2, '0');

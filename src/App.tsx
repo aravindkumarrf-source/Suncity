@@ -33,11 +33,13 @@ import {
   formatFreePlayClock,
   formatPassRemaining,
   formatUntilFreePlayWindow,
+  formatUntilNextIstMidnight,
   formatUntilTomorrow,
   FREE_PLAY_DURATION_SEC,
   GAME_PRICE_INR,
   GAME_TASKS,
   GAME_TRIAL_PRICE_INR,
+  getIstDateKey,
   getLocalDateKey,
   isFreePlayWindowOpen,
   PAINT_SWATCHES,
@@ -329,20 +331,51 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit & Firestore-backed daily 15-minute free play (always available 24/7)
+  // Daily 10-takedown PvP limit & Firestore-backed daily 15-minute free play (server-time IST, always available 24/7)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
-  const [resetInText, setResetInText] = useState(() => formatUntilTomorrow());
+  const [resetInText, setResetInText] = useState(() => formatUntilNextIstMidnight(Date.now()));
   const [freePlayUsedSec, setFreePlayUsedSec] = useState(0);
   const [freePlayLoaded, setFreePlayLoaded] = useState(false);
   const [freePlayWindowOpen, setFreePlayWindowOpen] = useState(() => isFreePlayWindowOpen());
   const [freePlayOpensInText, setFreePlayOpensInText] = useState(() => formatUntilFreePlayWindow());
   const [freePlayNotice, setFreePlayNotice] = useState('');
   const [isFreePlaySession, setIsFreePlaySession] = useState(false);
+  const [, setServerClockVersion] = useState(0);
+  const serverOffsetMsRef = useRef(0);
+  const getServerNowMs = useCallback(() => Date.now() + serverOffsetMsRef.current, []);
+  const getServerDateKey = useCallback(() => getIstDateKey(Date.now() + serverOffsetMsRef.current), []);
   const dailyDateRef = useRef(getLocalDateKey());
+  const freePlayDateRef = useRef(getIstDateKey(Date.now()));
   const userUidRef = useRef<string | undefined>(undefined);
   const freePlayUsedRef = useRef(0);
   const lastSyncedFreePlayRef = useRef(0);
+
+  const syncServerClock = useCallback(async (): Promise<string> => {
+    try {
+      const started = Date.now();
+      const res = await fetch('/api/time', { cache: 'no-store' });
+      if (res.ok) {
+        const data = (await res.json()) as { nowMs?: number; istDateKey?: string };
+        if (typeof data.nowMs === 'number' && Number.isFinite(data.nowMs)) {
+          const midpoint = (started + Date.now()) / 2;
+          serverOffsetMsRef.current = data.nowMs - midpoint;
+          setServerClockVersion((v) => v + 1);
+          const dateKey =
+            typeof data.istDateKey === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.istDateKey)
+              ? data.istDateKey
+              : getIstDateKey(data.nowMs);
+          setResetInText(formatUntilNextIstMidnight(data.nowMs));
+          return dateKey;
+        }
+      }
+    } catch {
+      // Fall back to estimated offset; Firestore security rules still enforce server request.time
+    }
+    const estNow = getServerNowMs();
+    setResetInText(formatUntilNextIstMidnight(estNow));
+    return getIstDateKey(estNow);
+  }, [getServerNowMs]);
 
   const flushFreePlayUsage = useCallback((force = false) => {
     const uid = userUidRef.current;
@@ -351,10 +384,10 @@ function MainApp() {
     if (used <= 0) return;
     if (!force && used - lastSyncedFreePlayRef.current < 15) return;
     lastSyncedFreePlayRef.current = used;
-    void saveDailyFreePlay(uid, dailyDateRef.current, used).catch(() => {
+    void saveDailyFreePlay(uid, getServerDateKey(), used).catch(() => {
       // Logged in handleFirestoreError
     });
-  }, []);
+  }, [getServerDateKey]);
 
   useEffect(() => {
     userUidRef.current = user?.uid;
@@ -372,25 +405,37 @@ function MainApp() {
   }, [user?.uid]);
 
   useEffect(() => {
+    void syncServerClock();
+    const resync = window.setInterval(() => {
+      void syncServerClock();
+    }, 5 * 60 * 1000);
     const timer = window.setInterval(() => {
-      const today = getLocalDateKey();
-      if (today !== dailyDateRef.current) {
-        dailyDateRef.current = today;
+      const todayLocal = getLocalDateKey();
+      if (todayLocal !== dailyDateRef.current) {
+        dailyDateRef.current = todayLocal;
         setDailyTakedownsUsed(0);
         setDailyResetNotice('');
         saveDailyTakedowns(userUidRef.current, 0);
-        // Reset daily 15-minute free play allowance on new calendar day
+      }
+      const serverNow = getServerNowMs();
+      const serverToday = getIstDateKey(serverNow);
+      if (serverToday !== freePlayDateRef.current) {
+        freePlayDateRef.current = serverToday;
         freePlayUsedRef.current = 0;
         lastSyncedFreePlayRef.current = 0;
         setFreePlayUsedSec(0);
         setFreePlayNotice('');
       }
-      setResetInText(formatUntilTomorrow());
+      setResetInText(formatUntilNextIstMidnight(serverNow));
       setFreePlayWindowOpen(isFreePlayWindowOpen());
       setFreePlayOpensInText(formatUntilFreePlayWindow());
     }, 15000);
-    return () => window.clearInterval(timer);
-  }, []);
+    void formatUntilTomorrow;
+    return () => {
+      window.clearInterval(resync);
+      window.clearInterval(timer);
+    };
+  }, [getServerNowMs, syncServerClock]);
 
   // Flush free play seconds to Firestore if user switches tab or closes the page
   useEffect(() => {
@@ -521,14 +566,15 @@ function MainApp() {
       if (nextUser) {
         setLicenseLoading(true);
         try {
+          const serverToday = await syncServerClock();
           const [p, lic, fp] = await Promise.all([
             ensurePlayerProfile(nextUser),
             fetchGameLicense(nextUser.uid),
-            fetchDailyFreePlay(nextUser.uid, getLocalDateKey()),
+            fetchDailyFreePlay(nextUser.uid, serverToday),
           ]);
           setProfile(p);
           setLicense(resolveOwnerFounderLicense(nextUser, lic));
-          dailyDateRef.current = fp.dateKey;
+          freePlayDateRef.current = fp.dateKey;
           freePlayUsedRef.current = fp.usedSec;
           lastSyncedFreePlayRef.current = fp.usedSec;
           setFreePlayUsedSec(fp.usedSec);
@@ -559,7 +605,7 @@ function MainApp() {
     void loadLeaderboard();
     void loadRecentApprovals();
     return unsub;
-  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig]);
+  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
 
   // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
   useEffect(() => {
@@ -569,7 +615,7 @@ function MainApp() {
     }
     const expiresAt = license.expiresAtMs;
     const tick = () => {
-      const rem = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+      const rem = Math.max(0, Math.floor((expiresAt - getServerNowMs()) / 1000));
       setTrialRemainingSec(rem);
       if (rem <= 0 && isPlayingView) {
         engineRef.current?.pauseGame();
@@ -582,7 +628,7 @@ function MainApp() {
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [license, isPlayingView]);
+  }, [license, isPlayingView, getServerNowMs]);
 
   // Initialize Canvas Game Engine once
   useEffect(() => {
@@ -841,22 +887,22 @@ function MainApp() {
     user &&
       license &&
       (license.edition === 'full' ||
-        (license.expiresAtMs !== null && license.expiresAtMs > Date.now()))
+        (license.expiresAtMs !== null && license.expiresAtMs > getServerNowMs()))
   );
 
   const freePlayRemainingSec = Math.max(0, FREE_PLAY_DURATION_SEC - freePlayUsedSec);
   const dailyLivesLeft = Math.max(0, DAILY_TAKEDOWN_LIMIT - dailyTakedownsUsed);
   const isDailyLocked = dailyLivesLeft <= 0;
 
-  // Countdown tick while a logged-in non-paid user is actively playing daily free play time (always open 24/7)
+  // Countdown tick while a logged-in non-paid user is actively playing daily free play time (server-time IST, always open 24/7)
   useEffect(() => {
     if (!isFreePlaySession || !isPlayingView || hasValidPlayAccess || hud.phase !== 'PLAYING') {
       return;
     }
     const timer = window.setInterval(() => {
-      const today = getLocalDateKey();
-      if (today !== dailyDateRef.current) {
-        dailyDateRef.current = today;
+      const serverToday = getServerDateKey();
+      if (serverToday !== freePlayDateRef.current) {
+        freePlayDateRef.current = serverToday;
         freePlayUsedRef.current = 0;
         lastSyncedFreePlayRef.current = 0;
         setFreePlayUsedSec(0);
@@ -869,7 +915,7 @@ function MainApp() {
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase, flushFreePlayUsage]);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase, flushFreePlayUsage, getServerDateKey]);
 
   // End active free play session cleanly as soon as today's 15-minute allowance is used up
   useEffect(() => {
@@ -886,7 +932,7 @@ function MainApp() {
     setIsPlayingView(false);
     engineRef.current?.pauseGame();
     setFreePlayNotice(
-      `Today's 15 minutes of free play are used! Your next 15 free minutes unlock in ${resetInText}, or upgrade to play anytime.`
+      `Today's 15 minutes of free play are used! Next 15 free minutes unlock at 12:00 AM IST (${resetInText}), or upgrade to play anytime.`
     );
     setPurchasePlan('trial');
     setPurchaseError('');
@@ -902,16 +948,16 @@ function MainApp() {
       handleLaunchGame();
       return;
     }
-    // Always re-check latest DB value before entering so multi-device usage & daily reset stay in sync
-    const today = getLocalDateKey();
-    const rolledOver = today !== dailyDateRef.current;
+    // Always re-sync authoritative server clock + latest Firestore record before entering
+    const serverToday = await syncServerClock();
+    const rolledOver = serverToday !== freePlayDateRef.current;
     let latestUsed = rolledOver ? 0 : freePlayUsedRef.current;
     try {
-      const latest = await fetchDailyFreePlay(user.uid, today);
-      latestUsed = rolledOver || latest.dateKey !== dailyDateRef.current
+      const latest = await fetchDailyFreePlay(user.uid, serverToday);
+      latestUsed = rolledOver || latest.dateKey !== freePlayDateRef.current
         ? latest.usedSec
         : Math.max(latestUsed, latest.usedSec);
-      dailyDateRef.current = latest.dateKey;
+      freePlayDateRef.current = latest.dateKey;
       freePlayUsedRef.current = latestUsed;
       lastSyncedFreePlayRef.current = latest.usedSec;
       setFreePlayUsedSec(latestUsed);
@@ -924,7 +970,7 @@ function MainApp() {
     }
     if (latestUsed >= FREE_PLAY_DURATION_SEC) {
       setFreePlayNotice(
-        `You have used today's 15 free minutes! Come back tomorrow (${resetInText}) for another 15 free minutes, or upgrade for unlimited 24/7 play.`
+        `You have used today's 15 free minutes! Next refill is at 12:00 AM IST (${resetInText}), or upgrade for unlimited 24/7 play.`
       );
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;

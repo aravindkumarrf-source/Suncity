@@ -63,6 +63,21 @@ async function startServer() {
     res.status(200).send('ok');
   });
 
+  // Authoritative server clock endpoint (IST UTC+5:30) for daily free play resets
+  app.get('/api/time', (_req, res) => {
+    const nowMs = Date.now();
+    const istDate = new Date(nowMs + 19800 * 1000);
+    const y = istDate.getUTCFullYear();
+    const m = String(istDate.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(istDate.getUTCDate()).padStart(2, '0');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      nowMs,
+      istDateKey: `${y}-${m}-${d}`,
+      timezone: 'IST',
+    });
+  });
+
   // Lightweight health & lobby summary API
   app.get('/api/lobby', (_req, res) => {
     res.json({

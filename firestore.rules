@@ -172,6 +172,10 @@ service cloud.firestore {
         && data.lockedAt is timestamp;
     }
 
+    function istDateMidnight(ts) {
+      return (ts + duration.value(19800, 's')).date();
+    }
+
     function isValidDailyFreePlay(data, userId) {
       return data.keys().hasAll(['uid', 'dateKey', 'usedSec', 'updatedAt'])
         && data.keys().hasOnly(['uid', 'dateKey', 'usedSec', 'updatedAt'])
@@ -514,8 +518,9 @@ service cloud.firestore {
               && incoming().uid == existing().uid
               && incoming().updatedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'usedSec', 'updatedAt'])
-              && ((incoming().dateKey == existing().dateKey && incoming().usedSec >= existing().usedSec)
-                  || incoming().dateKey > existing().dateKey))
+              && ((istDateMidnight(request.time) == istDateMidnight(existing().updatedAt)
+                    && incoming().usedSec >= existing().usedSec)
+                  || istDateMidnight(request.time) > istDateMidnight(existing().updatedAt)))
             || (docId == 'license'
               && isStoreOwner()
               && (existing().edition == 'trial' || incoming().edition == 'full')

@@ -189,7 +189,7 @@
     },
     "DailyFreePlay": {
       "title": "Daily Free Play Allowance",
-      "description": "Owner-only daily 15-minute free gameplay usage record per user account (resets automatically every new calendar day).",
+      "description": "Owner-only daily 15-minute free gameplay usage record per user account (resets strictly at 12:00 AM IST based on Firebase server request.time).",
       "type": "object",
       "properties": {
         "uid": {
@@ -201,14 +201,14 @@
         },
         "dateKey": {
           "type": "string",
-          "description": "Calendar day key in YYYY-MM-DD format recording the latest session date.",
+          "description": "Server-synced IST calendar day key in YYYY-MM-DD format.",
           "minLength": 10,
           "maxLength": 10,
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
         },
         "usedSec": {
           "type": "number",
-          "description": "Free gameplay seconds consumed by this account on dateKey (0 to 900, resets when dateKey advances)."
+          "description": "Free gameplay seconds consumed by this account on the current server IST day (0 to 900, resets strictly when server IST date advances)."
         },
         "updatedAt": {
           "type": "string",
