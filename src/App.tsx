@@ -4,6 +4,7 @@ import { Crown, Gamepad2, Keyboard, Lock, LogOut, Mail, Play } from 'lucide-reac
 import {
   approveUpiOrder,
   auth,
+  checkEmailDeliveryStatus,
   ensurePlayerProfile,
   fetchDailyFreePlay,
   fetchGameLicense,
@@ -22,6 +23,7 @@ import {
   saveGarageSelection,
   savePlayerProgress,
   saveStoreUpiConfig,
+  sendPurchaseVerifiedEmail,
   signInWithGoogle,
   signOutUser,
   submitUpiPaymentRequest,
@@ -314,6 +316,7 @@ function MainApp() {
   const [upiSaveBusy, setUpiSaveBusy] = useState(false);
   const [upiSaveMessage, setUpiSaveMessage] = useState('');
   const [upiSaveError, setUpiSaveError] = useState('');
+  const [ownerEmailConfigured, setOwnerEmailConfigured] = useState<boolean | null>(null);
 
   // Guest fallback local state (never persisted to Firestore unless signed in)
   const [localCash, setLocalCash] = useState(2500);
@@ -617,8 +620,10 @@ function MainApp() {
           void loadLetters(nextUser.uid);
           if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
             void loadOwnerOrders();
+            void checkEmailDeliveryStatus().then((status) => setOwnerEmailConfigured(status));
           } else {
             setOwnerOrders([]);
+            setOwnerEmailConfigured(null);
           }
         } catch (err) {
           console.error('Failed to initialize player profile:', err);
@@ -632,6 +637,7 @@ function MainApp() {
         setSessions([]);
         setMyOrders([]);
         setOwnerOrders([]);
+        setOwnerEmailConfigured(null);
         setLetters([]);
         setLettersOpen(false);
       }
@@ -890,8 +896,25 @@ function MainApp() {
 
   const handleApproveOrder = async (order: SaleOrder) => {
     setOwnerActionBusyId(order.id);
+    setUpiSaveMessage('');
+    setUpiSaveError('');
     try {
       await approveUpiOrder(order);
+      const emailResult = await sendPurchaseVerifiedEmail(order);
+      if (emailResult.sent) {
+        setUpiSaveMessage(`Approved ${order.orderCode} & emailed receipt to ${order.buyerEmail}.`);
+      } else if (!emailResult.configured) {
+        setOwnerEmailConfigured(false);
+        setUpiSaveMessage(
+          `Approved ${order.orderCode} (in-app letter sent). Add SMTP_USER & SMTP_PASS to also send real emails.`
+        );
+      } else if (emailResult.alreadySent) {
+        setUpiSaveMessage(`Approved ${order.orderCode} (verification email already sent).`);
+      } else {
+        setUpiSaveError(
+          `Approved ${order.orderCode}, but could not send email to ${order.buyerEmail}. Check SMTP settings.`
+        );
+      }
       await Promise.all([loadOwnerOrders(), loadRecentApprovals()]);
       if (user && order.buyerUid === user.uid) {
         void handleRefreshAccessStatus();
@@ -1629,6 +1652,7 @@ function MainApp() {
             upiSaveBusy={upiSaveBusy}
             upiSaveMessage={upiSaveMessage}
             upiSaveError={upiSaveError}
+            ownerEmailConfigured={ownerEmailConfigured}
             localCash={localCash}
             selectedVehicle={activeVehicle}
             selectedPaint={activePaint}

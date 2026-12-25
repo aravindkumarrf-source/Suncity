@@ -361,6 +361,8 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
           isRead: false,
           createdAt: serverTimestamp(),
         });
+        // Trigger real welcome email delivery (non-blocking; sends only if SMTP is configured)
+        void sendWelcomeEmail(user, profile.displayName);
       }
     } catch (error) {
       console.warn('Could not deliver welcome letter:', error);
@@ -1178,5 +1180,94 @@ export async function rejectUpiOrder(order: SaleOrder, reason = 'UTR not matched
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `orders/${order.id}`);
+  }
+}
+
+export interface EmailSendResult {
+  sent: boolean;
+  configured: boolean;
+  alreadySent?: boolean;
+  error?: string;
+}
+
+export async function checkEmailDeliveryStatus(): Promise<boolean | null> {
+  if (!auth.currentUser || auth.currentUser.email !== SELLER_PAYOUT_EMAIL || !auth.currentUser.emailVerified) {
+    return null;
+  }
+  try {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/email/status', {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { configured?: unknown };
+    return typeof data.configured === 'boolean' ? data.configured : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendWelcomeEmail(user: User, displayName: string): Promise<EmailSendResult> {
+  try {
+    if (!user.emailVerified || !user.email) {
+      return { sent: false, configured: false };
+    }
+    const token = await user.getIdToken();
+    const res = await fetch('/api/email/welcome', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ displayName }),
+    });
+    if (!res.ok) {
+      return { sent: false, configured: true, error: 'Could not deliver welcome email.' };
+    }
+    const data = (await res.json()) as Partial<EmailSendResult>;
+    return {
+      sent: Boolean(data.sent),
+      configured: Boolean(data.configured),
+      alreadySent: Boolean(data.alreadySent),
+      error: typeof data.error === 'string' ? data.error : undefined,
+    };
+  } catch {
+    return { sent: false, configured: false };
+  }
+}
+
+export async function sendPurchaseVerifiedEmail(order: SaleOrder): Promise<EmailSendResult> {
+  if (!auth.currentUser || auth.currentUser.email !== SELLER_PAYOUT_EMAIL || !auth.currentUser.emailVerified) {
+    return { sent: false, configured: false, error: 'Owner verification required.' };
+  }
+  try {
+    const token = await auth.currentUser.getIdToken();
+    const res = await fetch('/api/email/purchase-verified', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        buyerEmail: order.buyerEmail,
+        buyerName: sanitizeDisplayName(order.buyerName),
+        orderCode: order.orderCode,
+        edition: order.edition,
+        utr: order.utr,
+      }),
+    });
+    if (!res.ok) {
+      return { sent: false, configured: true, error: 'Could not deliver receipt email.' };
+    }
+    const data = (await res.json()) as Partial<EmailSendResult>;
+    return {
+      sent: Boolean(data.sent),
+      configured: Boolean(data.configured),
+      alreadySent: Boolean(data.alreadySent),
+      error: typeof data.error === 'string' ? data.error : undefined,
+    };
+  } catch {
+    return { sent: false, configured: false, error: 'Email request failed.' };
   }
 }

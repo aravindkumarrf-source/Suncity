@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -5,6 +6,7 @@ import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import { PLAYER_MAX_HEALTH, type ClientToServerMessage, type PlayerGender, type RemotePlayerState, type ServerToClientMessage, type VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
+import { createEmailRouter } from './server/email.ts';
 
 const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
 const isRenderOrProdEnv =
@@ -77,6 +79,9 @@ async function startServer() {
       timezone: 'IST',
     });
   });
+
+  // Protected email notification endpoints (Welcome & Purchase Verification)
+  app.use('/api/email', createEmailRouter());
 
   // Lightweight health & lobby summary API
   app.get('/api/lobby', (_req, res) => {

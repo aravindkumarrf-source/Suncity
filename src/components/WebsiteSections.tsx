@@ -123,6 +123,7 @@ interface WebsiteSectionsProps {
   upiSaveBusy: boolean;
   upiSaveMessage: string;
   upiSaveError: string;
+  ownerEmailConfigured?: boolean | null;
   localCash: number;
   selectedVehicle: VehicleId;
   selectedPaint: string;
@@ -181,6 +182,7 @@ export function WebsiteSections({
   upiSaveBusy,
   upiSaveMessage,
   upiSaveError,
+  ownerEmailConfigured,
   localCash,
   selectedVehicle,
   selectedPaint,
@@ -941,6 +943,17 @@ export function WebsiteSections({
                 </div>
               </div>
             </div>
+
+            {ownerEmailConfigured === false && (
+              <div className="rounded-md border border-[#E5A93B]/30 bg-[#E5A93B]/10 px-3.5 py-2.5 text-xs text-[#FDE68A]">
+                In-app Welcome &amp; Purchase Verification letters are active. To also send real Gmail emails, set <span className="font-mono-num">SMTP_USER</span> and your 16-character Gmail App Password as <span className="font-mono-num">SMTP_PASS</span> in your host environment settings.
+              </div>
+            )}
+            {ownerEmailConfigured === true && (
+              <div className="text-xs text-[#34D399]">
+                Real email delivery is active — Welcome &amp; Purchase Verification emails send automatically to customers.
+              </div>
+            )}
 
             {ownerOrdersLoading ? (
               <p className="text-sm text-[#9AA7B8]">Loading payment submissions...</p>
