@@ -159,7 +159,7 @@ function buildWelcomeEmail(displayName: string) {
     'Welcome to Sunline City — our live Multiplayer Open World Game! We are glad to have you on the streets.',
     '',
     'Here is what you can enjoy right away:',
-    '- 15 Minutes FREE Every Day — available 24/7 anytime, resets daily at 12:00 AM IST.',
+    '- 30 Minutes FREE Every Day — available 24/7 anytime, resets daily at 12:00 AM IST.',
     '- Guard Mode — turn on your 10-minute shield anytime to stay safe from other real players (10-minute cooldown after).',
     '- City Toll Gates — drive through to auto-pay tolls ($150–$250). Keep enough cash so police do not arrest you!',
     '- Heists, Police Chases & Garage — pull off vault jobs, upgrade your ride, and climb the live leaderboard.',
@@ -189,7 +189,7 @@ function buildWelcomeEmail(displayName: string) {
               <div style="background:#0B0F14;border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:16px 18px;margin:0 0 18px;">
                 <div style="font-size:12px;text-transform:uppercase;letter-spacing:0.1em;color:#E5A93B;font-weight:700;margin-bottom:10px;">What you can enjoy right away</div>
                 <ul style="margin:0;padding-left:18px;color:#E2E8F0;line-height:1.7;">
-                  <li><strong>15 Minutes FREE Every Day</strong> — open 24/7, resets at 12:00 AM IST.</li>
+                  <li><strong>30 Minutes FREE Every Day</strong> — open 24/7, resets at 12:00 AM IST.</li>
                   <li><strong>Guard Mode</strong> — 10-minute shield from other real players (10-minute cooldown).</li>
                   <li><strong>City Toll Gates</strong> — auto-pay tolls ($150–$250); keep cash handy to avoid police arrest.</li>
                   <li><strong>Heists &amp; Garage</strong> — complete vault runs, customize rides, and climb the leaderboard.</li>

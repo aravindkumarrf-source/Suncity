@@ -409,7 +409,7 @@ export function WebsiteSections({
           </div>
         </div>
 
-        {/* Daily 15-Minute Free Play Section (Always Available 24/7) & Website Details */}
+        {/* Daily 30-Minute Free Play Section (Always Available 24/7) & Website Details */}
         <div
           id="free-play"
           className="relative rounded-xl overflow-hidden mb-10 border-2 border-[#34D399]/65 bg-gradient-to-br from-[#062C1E] via-[#0F1B1D] to-[#111520] shadow-[0_24px_56px_-18px_rgba(52,211,153,0.42)]"
@@ -428,7 +428,7 @@ export function WebsiteSections({
                   </span>
                 </div>
                 <h3 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
-                  Play <span className="text-[#6EE7B7]">15 Minutes FREE</span> Every Day!
+                  Play <span className="text-[#6EE7B7]">30 Minutes FREE</span> Every Day!
                 </h3>
                 <p className="text-sm sm:text-base text-[#E2E8F0] leading-relaxed">
                   Sign in with Gmail and jump into the live city with <strong className="text-[#6EE7B7]">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} FREE minutes every single day</strong>. No offer hours or waiting window — <strong className="text-white">available 24/7 anytime</strong>, and resets automatically tomorrow.
@@ -449,11 +449,11 @@ export function WebsiteSections({
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              {/* Rule 1: Daily 15 Min Limit */}
+              {/* Rule 1: Daily 30 Min Limit */}
               <div className="rounded-lg bg-[#0B0F14]/82 border border-[#34D399]/45 p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#6EE7B7]">
                   <Clock className="w-4 h-4" />
-                  15 Min Free Per Day
+                  30 Min Free Per Day
                 </div>
                 <div className="font-mono-num text-3xl font-extrabold text-white">
                   {isSignedIn && !hasPaidPlayAccess
@@ -465,7 +465,7 @@ export function WebsiteSections({
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">
                   {isSignedIn && hasPaidPlayAccess
                     ? 'Your active membership already includes unlimited 24/7 play.'
-                    : 'Every Gmail account receives 15 free minutes daily. Resets at 12:00 AM IST (server time).'}
+                    : 'Every Gmail account receives 30 free minutes daily. Resets at 12:00 AM IST (server time).'}
                 </p>
               </div>
 
@@ -479,7 +479,7 @@ export function WebsiteSections({
                   24/7 Anytime
                 </div>
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                  No fixed hours or offer schedule. Use your 15 daily free minutes whenever you want — morning, afternoon, or night.
+                  No fixed hours or offer schedule. Use your 30 daily free minutes whenever you want — morning, afternoon, or night.
                 </p>
               </div>
 
@@ -521,11 +521,11 @@ export function WebsiteSections({
             <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/12">
               <div className="text-xs sm:text-sm text-[#CBD5E1]">
                 {!isSignedIn
-                  ? 'Sign in with Gmail to play 15 minutes FREE every single day — always available 24/7.'
+                  ? 'Sign in with Gmail to play 30 minutes FREE every single day — always available 24/7.'
                   : hasPaidPlayAccess
                   ? 'Paid membership active — play anytime with no time limit.'
                   : freePlayRemainingSec <= 0
-                  ? `You have used today's 15 free minutes. Next refill in ${resetInText}, or unlock a plan below for unlimited play!`
+                  ? `You have used today's 30 free minutes. Next refill in ${resetInText}, or unlock a plan below for unlimited play!`
                   : `Ready to drive — ${formatFreePlayClock(freePlayRemainingSec)} remaining in today's free play allowance.`}
               </div>
 
@@ -537,7 +537,7 @@ export function WebsiteSections({
                     className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md transition-all shadow-[0_10px_28px_-8px_rgba(52,211,153,0.65)] hover:-translate-y-0.5 flex items-center gap-2 whitespace-nowrap"
                   >
                     <Lock className="w-4 h-4" />
-                    Play 15 Min FREE Daily (Sign in)
+                    Play 30 Min FREE Daily (Sign in)
                   </button>
                 ) : hasPaidPlayAccess ? (
                   <button

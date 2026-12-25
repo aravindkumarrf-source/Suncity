@@ -23,6 +23,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  type FirestoreSettings,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import {
@@ -62,14 +63,15 @@ import {
 const app = initializeApp(firebaseConfig);
 function createFirestoreDb() {
   try {
-    return initializeFirestore(
-      app,
-      {
-        experimentalAutoDetectLongPolling: true,
-        ignoreUndefinedProperties: true,
-      },
-      firebaseConfig.firestoreDatabaseId
-    );
+    // Force XHR HTTP long polling instead of Fetch ReadableStreams so Firestore
+    // connects immediately in sandboxed preview iframes, proxies, and mobile networks.
+    const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: { timeoutSeconds: 15 },
+      useFetchStreams: false,
+      ignoreUndefinedProperties: true,
+    };
+    return initializeFirestore(app, settings, firebaseConfig.firestoreDatabaseId);
   } catch {
     return getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
@@ -129,13 +131,24 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-// Startup connection check (only called once)
+// Startup connection check (only called once, with one retry for slow initial handshakes)
 async function testConnection() {
+  const checkOnce = () => getDocFromServer(doc(db, 'test', 'connection'));
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await checkOnce();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const msg = error instanceof Error ? error.message : String(error);
+    if (msg.includes('the client is offline')) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      try {
+        await checkOnce();
+      } catch (retryError) {
+        const retryMsg = retryError instanceof Error ? retryError.message : String(retryError);
+        if (retryMsg.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
   }
 }
@@ -348,7 +361,7 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
             'Welcome to Sunline City — our live Multiplayer Open World Game! We are glad to have you on the streets.',
             '',
             'Here is what you can enjoy right away:',
-            '• 15 Minutes FREE Every Day — available 24/7 anytime, resets daily at 12:00 AM IST.',
+            '• 30 Minutes FREE Every Day — available 24/7 anytime, resets daily at 12:00 AM IST.',
             '• Guard Mode — turn on your 10-minute shield anytime to stay safe from other real players (10-minute cooldown after).',
             '• City Toll Gates — drive through to auto-pay tolls ($150–$250). Make sure you keep enough cash so police do not arrest you!',
             '• Heists, Police Chases & Garage — pull off vault jobs, upgrade your ride, and climb the live leaderboard.',
@@ -820,7 +833,7 @@ export async function fetchDailyFreePlay(
         ? data.dateKey
         : serverDateKey;
     const storedUsed = clampInt(Number(data.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // Daily 15-minute free play: resets to 0 after 12:00 AM IST on the server clock
+    // Daily 30-minute free play: resets to 0 after 12:00 AM IST on the server clock
     if (storedServerDate < serverDateKey) {
       return { dateKey: serverDateKey, usedSec: 0 };
     }

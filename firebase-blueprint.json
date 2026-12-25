@@ -189,7 +189,7 @@
     },
     "DailyFreePlay": {
       "title": "Daily Free Play Allowance",
-      "description": "Owner-only daily 15-minute free gameplay usage record per user account (resets strictly at 12:00 AM IST based on Firebase server request.time).",
+      "description": "Owner-only daily 30-minute free gameplay usage record per user account (resets strictly at 12:00 AM IST based on Firebase server request.time).",
       "type": "object",
       "properties": {
         "uid": {
@@ -208,7 +208,7 @@
         },
         "usedSec": {
           "type": "number",
-          "description": "Free gameplay seconds consumed by this account on the current server IST day (0 to 900, resets strictly when server IST date advances)."
+          "description": "Free gameplay seconds consumed by this account on the current server IST day (0 to 1800, resets strictly when server IST date advances)."
         },
         "updatedAt": {
           "type": "string",
@@ -604,7 +604,7 @@
     },
     "/players/{userId}/private/freePlay": {
       "schema": { "$ref": "#/entities/DailyFreePlay" },
-      "description": "Owner-only daily 15-minute free play usage record (resets each new calendar day)."
+      "description": "Owner-only daily 30-minute free play usage record (resets each new calendar day)."
     },
     "/players/{userId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/PlayerLetter" },

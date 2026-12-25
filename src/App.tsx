@@ -341,7 +341,7 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit & Firestore-backed daily 15-minute free play (server-time IST, always available 24/7)
+  // Daily 10-takedown PvP limit & Firestore-backed daily 30-minute free play (server-time IST, always available 24/7)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
   const [resetInText, setResetInText] = useState(() => formatUntilNextIstMidnight(Date.now()));
@@ -975,7 +975,7 @@ function MainApp() {
     return () => window.clearInterval(timer);
   }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase, flushFreePlayUsage, getServerDateKey]);
 
-  // End active free play session cleanly as soon as today's 15-minute allowance is used up
+  // End active free play session cleanly as soon as today's 30-minute allowance is used up
   useEffect(() => {
     if (
       !isFreePlaySession ||
@@ -990,7 +990,7 @@ function MainApp() {
     setIsPlayingView(false);
     engineRef.current?.pauseGame();
     setFreePlayNotice(
-      `Today's 15 minutes of free play are used! Next 15 free minutes unlock at 12:00 AM IST (${resetInText}), or upgrade to play anytime.`
+      `Today's 30 minutes of free play are used! Next 30 free minutes unlock at 12:00 AM IST (${resetInText}), or upgrade to play anytime.`
     );
     setPurchasePlan('trial');
     setPurchaseError('');
@@ -1028,7 +1028,7 @@ function MainApp() {
     }
     if (latestUsed >= FREE_PLAY_DURATION_SEC) {
       setFreePlayNotice(
-        `You have used today's 15 free minutes! Next refill is at 12:00 AM IST (${resetInText}), or upgrade for unlimited 24/7 play.`
+        `You have used today's 30 free minutes! Next refill is at 12:00 AM IST (${resetInText}), or upgrade for unlimited 24/7 play.`
       );
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;
@@ -1411,7 +1411,7 @@ function MainApp() {
                   </p>
                 </div>
 
-                {/* Eye-Catching Daily 15-Minute Free Play Offer (Always Available 24/7) */}
+                {/* Eye-Catching Daily 30-Minute Free Play Offer (Always Available 24/7) */}
                 {!hasValidPlayAccess && (
                   <a
                     href="#free-play"
@@ -1421,7 +1421,7 @@ function MainApp() {
                       FREE DAILY
                     </span>
                     <span className="text-sm sm:text-base font-extrabold text-white leading-tight">
-                      <span className="text-[#6EE7B7]">15 Minutes Free</span> Every Day
+                      <span className="text-[#6EE7B7]">30 Minutes Free</span> Every Day
                     </span>
                     <span className="text-xs font-medium text-[#D1FAE5]">
                       · Always available 24/7 (no time window)
@@ -1476,7 +1476,7 @@ function MainApp() {
                         {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
                       </button>
                       <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
-                        15 min FREE every day · Always available 24/7
+                        30 min FREE every day · Always available 24/7
                       </span>
                     </div>
                   ) : (
@@ -1582,7 +1582,7 @@ function MainApp() {
                   }`}
                 >
                   {!user
-                    ? '15 min FREE daily · Always open'
+                    ? '30 min FREE daily · Always open'
                     : license?.edition === 'full'
                     ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0

@@ -184,7 +184,7 @@ export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 export const DAILY_TAKEDOWN_LIMIT = 10;
-export const FREE_PLAY_DURATION_SEC = 900; // 15 minutes per logged-in player per day (always available 24/7)
+export const FREE_PLAY_DURATION_SEC = 1800; // 30 minutes per logged-in player per day (always available 24/7)
 export const FREE_PLAY_START_HOUR = 0;
 export const FREE_PLAY_END_HOUR = 24;
 
