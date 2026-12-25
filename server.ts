@@ -3,7 +3,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import express from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
-import type { ClientToServerMessage, PlayerGender, RemotePlayerState, ServerToClientMessage, VehicleId } from './src/game/types.ts';
+import { PLAYER_MAX_HEALTH, type ClientToServerMessage, type PlayerGender, type RemotePlayerState, type ServerToClientMessage, type VehicleId } from './src/game/types.ts';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './src/game/cityData.ts';
 
 const isDevLifecycle = process.env.npm_lifecycle_event === 'dev';
@@ -155,7 +155,7 @@ async function startServer() {
           vehicleType: sanitizeVehicle(parsed.vehicleType),
           paint: sanitizePaint(parsed.paint),
           wanted: clampNumber(parsed.wanted, 0, 5, 0),
-          health: clampNumber(parsed.health, 0, 200, 100),
+          health: clampNumber(parsed.health, 0, 300, PLAYER_MAX_HEALTH),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
           isFounder: Boolean(parsed.isFounder),
@@ -198,7 +198,7 @@ async function startServer() {
           vehicleType: parsed.vehicleType ? sanitizeVehicle(parsed.vehicleType) : current.vehicleType,
           paint: parsed.paint ? sanitizePaint(parsed.paint) : current.paint,
           wanted: clampNumber(parsed.wanted, 0, 5, current.wanted),
-          health: clampNumber(parsed.health, 0, 200, current.health),
+          health: clampNumber(parsed.health, 0, 300, current.health),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
           isFounder: typeof parsed.isFounder === 'boolean' ? parsed.isFounder : Boolean(current.isFounder),

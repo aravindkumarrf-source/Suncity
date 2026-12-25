@@ -15,6 +15,9 @@ import {
 import { GameAudio } from './audio';
 import { InputManager, type GamepadDiagnostics } from './inputManager';
 import {
+  BOT_MAX_HEALTH,
+  PLAYER_MAX_HEALTH,
+  PLAYER_START_ARMOR,
   VEHICLE_SPECS,
   getDistrictName,
   type CameraMode,
@@ -287,9 +290,9 @@ export class SunlineEngine {
   private playerAimAngle = 0;
   private lastManualAimAngle: number | null = null;
   private isAimingSightActive = false;
-  private playerHealth = 100;
-  private playerMaxHealth = 100;
-  private playerArmor = 50;
+  private playerHealth = PLAYER_MAX_HEALTH;
+  private playerMaxHealth = PLAYER_MAX_HEALTH;
+  private playerArmor = PLAYER_START_ARMOR;
   private nitro = 100;
   private currentVehicle: VehicleEntity | null = null;
   private fireCooldown = 0;
@@ -575,7 +578,7 @@ export class SunlineEngine {
     this.initWorld();
     this.phase = 'PLAYING';
     this.playerHealth = this.playerMaxHealth;
-    this.playerArmor = 50;
+    this.playerArmor = PLAYER_START_ARMOR;
     this.nitro = 100;
     this.wanted = 0;
     this.escapeTimer = 0;
@@ -823,8 +826,8 @@ export class SunlineEngine {
         y: safe.y,
         angle: b.axis === 'x' ? (b.dir === 1 ? 0 : Math.PI) : (b.dir === 1 ? Math.PI / 2 : -Math.PI / 2),
         shirt: b.shirt,
-        health: 100,
-        maxHealth: 100,
+        health: BOT_MAX_HEALTH,
+        maxHealth: BOT_MAX_HEALTH,
         patrolAxis: b.axis,
         patrolDir: b.dir,
         hostile: false,
@@ -1645,12 +1648,12 @@ export class SunlineEngine {
             );
           } else if (b.botName) {
             this.damagePlayer(
-              this.currentVehicle ? 6 : 10,
+              this.currentVehicle ? 5 : 8,
               `Defeated by ${b.botName}`,
               false
             );
           } else {
-            this.damagePlayer(this.currentVehicle ? 5 : 9, 'Cornered by SCPD', false);
+            this.damagePlayer(this.currentVehicle ? 4 : 7, 'Cornered by SCPD', false);
           }
           this.spawnSparks(b.x, b.y, 5, '#EF4444');
           this.bullets.splice(i, 1);
@@ -2046,7 +2049,7 @@ export class SunlineEngine {
           this.audio.playCrash(0.22);
           this.spawnSparks(this.playerX, this.playerY, 4, '#EF4444');
           this.damagePlayer(
-            this.currentVehicle ? 5 : 9,
+            this.currentVehicle ? 4 : 7,
             `Defeated by ${bot.name}`,
             false
           );
@@ -2211,7 +2214,7 @@ export class SunlineEngine {
           o.punchAngle = o.angle;
           this.audio.playCrash(0.22);
           this.spawnSparks(this.playerX, this.playerY, 4, '#60A5FA');
-          this.damagePlayer(8, 'Arrested by SCPD Officer', false);
+          this.damagePlayer(6, 'Arrested by SCPD Officer', false);
         } else if (this.wanted >= 2 && distPlayer >= 56 && distPlayer < 320 && o.fireCooldown <= 0) {
           o.fireCooldown = 1.05;
           const shotA = o.angle + (Math.random() - 0.5) * 0.14;
@@ -2262,7 +2265,7 @@ export class SunlineEngine {
         this.respect += Math.round(payout * 0.2);
         this.heistsCompleted += 1;
         this.sessionHeists += 1;
-        this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 35);
+        this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + 60);
         this.activeHeistIdx = (this.activeHeistIdx + 1) % HEIST_POINTS.length;
         this.audio.playCash();
         this.spawnPopup(drop.x, drop.y - 32, `BANKED +$${payout.toLocaleString()}`, '#10B981');
@@ -2619,7 +2622,7 @@ export class SunlineEngine {
         rp.ry,
         rp.isFounder ? `★ ${remoteLabel}` : remoteLabel,
         rp.health,
-        100,
+        PLAYER_MAX_HEALTH,
         { isFounder: Boolean(rp.isFounder), isSelf: false }
       );
     }
