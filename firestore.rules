@@ -368,6 +368,38 @@ service cloud.firestore {
         && data.approvedAt is timestamp;
     }
 
+    function isValidPlayerLetter(data, userId) {
+      return data.keys().hasAll(['uid', 'kind', 'title', 'body', 'isRead', 'createdAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'kind',
+          'title',
+          'body',
+          'orderCode',
+          'edition',
+          'amountInr',
+          'utr',
+          'isRead',
+          'createdAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.kind is string
+        && data.kind in ['welcome', 'purchase_verified']
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 80
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 2000
+        && (!('orderCode' in data) || (data.orderCode is string && data.orderCode.size() >= 8 && data.orderCode.size() <= 32 && data.orderCode.matches('^[A-Z0-9\\-]+$')))
+        && (!('edition' in data) || (data.edition is string && data.edition in ['trial', 'full']))
+        && (!('amountInr' in data) || (data.amountInr is number && data.amountInr in [13, 791]))
+        && (!('utr' in data) || (data.utr is string && data.utr.size() >= 8 && data.utr.size() <= 32))
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
     // ---- Public Store UPI Config (Owner-Writable Only) ----
     match /storeConfig/{configId} {
       allow get: if configId == 'upi';
@@ -530,6 +562,41 @@ service cloud.firestore {
               && incoming().purchasedAt == request.time
               && incoming().diff(existing()).affectedKeys().hasOnly(['edition', 'priceInr', 'durationSec', 'orderCode', 'checkoutMode', 'purchasedAt']))
           );
+
+        allow delete: if false;
+      }
+
+      // ---- Private Player Inbox Letters (Welcome + Owner-Verified Purchase Confirmations) ----
+      match /messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isStoreOwner());
+        allow list: if isValidId(userId) && (isOwner(userId) || isStoreOwner());
+
+        allow create: if isValidId(userId)
+          && isValidId(messageId)
+          && isValidPlayerLetter(incoming(), userId)
+          && incoming().isRead == false
+          && incoming().createdAt == request.time
+          && (
+            (messageId == 'welcome'
+              && isVerified()
+              && isOwner(userId)
+              && incoming().kind == 'welcome'
+              && !('orderCode' in incoming())
+              && !('utr' in incoming())
+              && !('amountInr' in incoming()))
+            || (isStoreOwner()
+              && incoming().kind == 'purchase_verified')
+          );
+
+        allow update: if isValidId(userId)
+          && isValidId(messageId)
+          && isVerified()
+          && isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().kind == existing().kind
+          && incoming().createdAt == existing().createdAt
+          && incoming().isRead == true
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
 
         allow delete: if false;
       }

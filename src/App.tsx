@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { Crown, Gamepad2, Keyboard, Lock, LogOut, Play } from 'lucide-react';
+import { Crown, Gamepad2, Keyboard, Lock, LogOut, Mail, Play } from 'lucide-react';
 import {
   approveUpiOrder,
   auth,
@@ -10,10 +10,12 @@ import {
   fetchLeaderboard,
   fetchMyOrders,
   fetchOwnerOrders,
+  fetchPlayerLetters,
   fetchPlayerSessions,
   fetchRecentApprovals,
   fetchStoreUpiConfig,
   lockPlayerIdentity,
+  markPlayerLetterRead,
   recordGameSession,
   rejectUpiOrder,
   saveDailyFreePlay,
@@ -27,6 +29,7 @@ import {
 import { SunlineEngine, type FeedItem } from './game/engine';
 import { IdentitySetupModal } from './components/IdentitySetupModal';
 import { LegalModal, type LegalPageKey } from './components/LegalModal';
+import { LettersModal } from './components/LettersModal';
 import {
   DAILY_TAKEDOWN_LIMIT,
   DEFAULT_UPI_CONFIG,
@@ -51,6 +54,7 @@ import {
   type GameHudSnapshot,
   type GameLicense,
   type PlayerGender,
+  type PlayerLetter,
   type LicenseEdition,
   type PlayerProfile,
   type RecentApproval,
@@ -302,6 +306,9 @@ function MainApp() {
   const [myOrders, setMyOrders] = useState<SaleOrder[]>([]);
   const [ownerOrders, setOwnerOrders] = useState<SaleOrder[]>([]);
   const [recentApprovals, setRecentApprovals] = useState<RecentApproval[]>([]);
+  const [letters, setLetters] = useState<PlayerLetter[]>([]);
+  const [lettersLoading, setLettersLoading] = useState(false);
+  const [lettersOpen, setLettersOpen] = useState(false);
   const [ownerOrdersLoading, setOwnerOrdersLoading] = useState(false);
   const [ownerActionBusyId, setOwnerActionBusyId] = useState<string | null>(null);
   const [upiSaveBusy, setUpiSaveBusy] = useState(false);
@@ -557,6 +564,30 @@ function MainApp() {
     setRecentApprovals(rows);
   }, []);
 
+  const loadLetters = useCallback(async (uid: string) => {
+    setLettersLoading(true);
+    try {
+      const rows = await fetchPlayerLetters(uid);
+      setLetters(rows);
+    } catch {
+      // Logged in handleFirestoreError
+    } finally {
+      setLettersLoading(false);
+    }
+  }, []);
+
+  const handleReadLetter = useCallback(
+    (letterId: string) => {
+      const uid = userUidRef.current;
+      if (!uid) return;
+      setLetters((prev) =>
+        prev.map((l) => (l.id === letterId ? { ...l, isRead: true } : l))
+      );
+      void markPlayerLetterRead(uid, letterId).catch(() => {});
+    },
+    []
+  );
+
   // Auth state observer
   useEffect(() => {
     void loadUpiConfig();
@@ -583,6 +614,7 @@ function MainApp() {
           void loadSessions(nextUser.uid);
           void loadLeaderboard();
           void loadMyOrders(nextUser.uid);
+          void loadLetters(nextUser.uid);
           if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
             void loadOwnerOrders();
           } else {
@@ -600,12 +632,14 @@ function MainApp() {
         setSessions([]);
         setMyOrders([]);
         setOwnerOrders([]);
+        setLetters([]);
+        setLettersOpen(false);
       }
     });
     void loadLeaderboard();
     void loadRecentApprovals();
     return unsub;
-  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
+  }, [loadLeaderboard, loadLetters, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
 
   // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
   useEffect(() => {
@@ -826,6 +860,7 @@ function MainApp() {
       ]);
       setLicense(resolveOwnerFounderLicense(user, lic));
       setMyOrders(orders);
+      void loadLetters(user.uid);
     } catch {
       // Logged in handleFirestoreError
     } finally {
@@ -1264,14 +1299,33 @@ function MainApp() {
               {/* Zone 3: Single primary action */}
               <div className="flex items-center gap-3 shrink-0">
                 {user ? (
-                  <button
-                    type="button"
-                    onClick={handleSignOut}
-                    className="px-4 py-2 text-xs font-semibold text-[#F1F5F9] bg-[#18212D] hover:bg-[#243245] border border-white/12 rounded-md flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span className="max-w-[120px] truncate">{profile?.displayName || user.email || 'Signed In'}</span>
-                    <LogOut className="w-3.5 h-3.5 text-[#9AA7B8]" />
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLettersOpen(true);
+                        void loadLetters(user.uid);
+                      }}
+                      className="relative p-2 text-[#CBD5E1] hover:text-white bg-[#18212D] hover:bg-[#243245] border border-white/12 rounded-md transition-colors shrink-0"
+                      title="Player Letters"
+                      aria-label="Open player letters"
+                    >
+                      <Mail className="w-4 h-4" />
+                      {letters.some((l) => !l.isRead) && (
+                        <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-[#34D399] text-[#052E16] text-[10px] font-extrabold leading-4 text-center tabular-nums">
+                          {letters.filter((l) => !l.isRead).length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSignOut}
+                      className="px-4 py-2 text-xs font-semibold text-[#F1F5F9] bg-[#18212D] hover:bg-[#243245] border border-white/12 rounded-md flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span className="max-w-[120px] truncate">{profile?.displayName || user.email || 'Signed In'}</span>
+                      <LogOut className="w-3.5 h-3.5 text-[#9AA7B8]" />
+                    </button>
+                  </>
                 ) : (
                   <button
                     type="button"
@@ -1647,6 +1701,14 @@ function MainApp() {
         page={legalPage}
         onSelectPage={handleOpenLegal}
         onClose={handleCloseLegal}
+      />
+
+      <LettersModal
+        open={lettersOpen}
+        letters={letters}
+        loading={lettersLoading}
+        onClose={() => setLettersOpen(false)}
+        onReadLetter={handleReadLetter}
       />
 
       {user && profile && !profile.identityLocked && (

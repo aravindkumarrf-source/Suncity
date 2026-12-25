@@ -341,6 +341,22 @@ export interface RecentApproval {
   approvedAtMs: number;
 }
 
+export type PlayerLetterKind = 'welcome' | 'purchase_verified';
+
+export interface PlayerLetter {
+  id: string;
+  uid: string;
+  kind: PlayerLetterKind;
+  title: string;
+  body: string;
+  orderCode?: string;
+  edition?: LicenseEdition;
+  amountInr?: number;
+  utr?: string;
+  isRead: boolean;
+  createdAtMs: number;
+}
+
 export interface RunSessionRecord {
   id: string;
   uid: string;

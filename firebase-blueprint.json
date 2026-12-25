@@ -516,6 +516,69 @@
         }
       },
       "required": ["buyerName", "edition", "approvedAt"]
+    },
+    "PlayerLetter": {
+      "title": "Player Inbox Letter",
+      "description": "Private player notification letter for first-login welcome message or owner-verified purchase confirmation.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Recipient Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kind": {
+          "type": "string",
+          "description": "Letter type: first-login welcome or purchase verification.",
+          "enum": ["welcome", "purchase_verified"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Subject heading of the letter.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "body": {
+          "type": "string",
+          "description": "Full message text of the letter.",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "orderCode": {
+          "type": "string",
+          "description": "Optional order receipt code for purchase verification letters.",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$"
+        },
+        "edition": {
+          "type": "string",
+          "description": "Optional membership tier for purchase verification letters.",
+          "enum": ["trial", "full"]
+        },
+        "amountInr": {
+          "type": "number",
+          "description": "Optional INR amount verified for purchase verification letters (13 or 791)."
+        },
+        "utr": {
+          "type": "string",
+          "description": "Optional verified UPI UTR reference for purchase verification letters.",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "isRead": {
+          "type": "boolean",
+          "description": "Whether the player has opened and read this letter."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the letter was delivered."
+        }
+      },
+      "required": ["uid", "kind", "title", "body", "isRead", "createdAt"]
     }
   },
   "firestore": {
@@ -542,6 +605,10 @@
     "/players/{userId}/private/freePlay": {
       "schema": { "$ref": "#/entities/DailyFreePlay" },
       "description": "Owner-only daily 15-minute free play usage record (resets each new calendar day)."
+    },
+    "/players/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PlayerLetter" },
+      "description": "Private player inbox letters (first-login welcome letter and owner-verified purchase confirmations)."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/SaleOrder" },

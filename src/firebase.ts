@@ -14,6 +14,7 @@ import {
   getDocFromServer,
   getDocs,
   getFirestore,
+  initializeFirestore,
   limit,
   orderBy,
   query,
@@ -48,6 +49,8 @@ import {
   type LicenseEdition,
   type OrderSettlementStatus,
   type PlayerGender,
+  type PlayerLetter,
+  type PlayerLetterKind,
   type PlayerProfile,
   type RecentApproval,
   type RunSessionRecord,
@@ -57,7 +60,21 @@ import {
 } from './game/types';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+function createFirestoreDb() {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+        ignoreUndefinedProperties: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+}
+export const db = createFirestoreDb();
 export const auth = getAuth(app);
 
 export enum OperationType {
@@ -312,6 +329,41 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, privatePath);
+    }
+  }
+
+  // Deliver the default Welcome Letter automatically on a player's first login (idempotent)
+  if (user.emailVerified) {
+    try {
+      const welcomeRef = doc(db, 'players', user.uid, 'messages', 'welcome');
+      const welcomeSnap = await getDoc(welcomeRef);
+      if (!welcomeSnap.exists()) {
+        await setDoc(welcomeRef, {
+          uid: user.uid,
+          kind: 'welcome',
+          title: 'Welcome to Sunline City!',
+          body: [
+            `Hi ${profile.displayName},`,
+            '',
+            'Welcome to Sunline City — our live Multiplayer Open World Game! We are glad to have you on the streets.',
+            '',
+            'Here is what you can enjoy right away:',
+            '• 15 Minutes FREE Every Day — available 24/7 anytime, resets daily at 12:00 AM IST.',
+            '• Guard Mode — turn on your 10-minute shield anytime to stay safe from other real players (10-minute cooldown after).',
+            '• City Toll Gates — drive through to auto-pay tolls ($150–$250). Make sure you keep enough cash so police do not arrest you!',
+            '• Heists, Police Chases & Garage — pull off vault jobs, upgrade your ride, and climb the live leaderboard.',
+            '',
+            'Need help? Contact us anytime at aravindkumarrf@gmail.com.',
+            '',
+            'See you in the city!',
+            '— Sunline City Team',
+          ].join('\n'),
+          isRead: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    } catch (error) {
+      console.warn('Could not deliver welcome letter:', error);
     }
   }
 
@@ -980,9 +1032,94 @@ export async function approveUpiOrder(order: SaleOrder): Promise<void> {
       approvedAt: serverTimestamp(),
     });
 
+    // Deliver default Purchase Verification Letter directly into the player's private inbox
+    const cleanOrderId = order.orderCode.trim().toUpperCase().replace(/[^A-Z0-9\-]/g, '');
+    const letterId = `order_${cleanOrderId || order.id}`;
+    const letterRef = doc(db, 'players', order.buyerUid, 'messages', letterId);
+    const planLabel = isTrial ? 'Monthly Subscription (30 Days)' : 'Founders Edition (Lifetime Pass)';
+    const letterLines = [
+      `Hi ${sanitizeDisplayName(order.buyerName)},`,
+      '',
+      'Your UPI payment has been verified and approved by the Sunline City owner!',
+      '',
+      `Plan: ${planLabel}`,
+      `Amount Verified: ₹${priceInr}`,
+      `Order Code: ${order.orderCode}`,
+      `UTR Reference: ${order.utr}`,
+      `Account Status: Active${isTrial ? ' (30 days from today, server time)' : ' (Lifetime Ownership)'}`,
+      '',
+      isTrial
+        ? 'You now have unlimited 24/7 access for the next 30 days. When your month ends, you can renew manually anytime via UPI — zero auto-debit.'
+        : 'Welcome to the Founding Owners club! Your Gold Founder Crest, membership card, and exclusive Obsidian Gold & Champagne Satin garage finishes are unlocked forever.',
+      '',
+      'Thank you for supporting Sunline City!',
+      '— Sunline City Owner (aravindkumarrf@gmail.com)',
+    ];
+    batch.set(letterRef, {
+      uid: order.buyerUid,
+      kind: 'purchase_verified',
+      title: isTrial
+        ? 'Payment Verified — Monthly Pass Active!'
+        : 'Payment Verified — Founders Edition Unlocked!',
+      body: letterLines.join('\n').slice(0, 2000),
+      orderCode: order.orderCode,
+      edition: order.edition,
+      amountInr: priceInr,
+      utr: order.utr,
+      isRead: false,
+      createdAt: serverTimestamp(),
+    });
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `orders/${order.id}`);
+  }
+}
+
+export async function fetchPlayerLetters(uid: string): Promise<PlayerLetter[]> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) return [];
+  const path = `players/${uid}/messages`;
+  try {
+    const q = query(collection(db, 'players', uid, 'messages'), limit(30));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        const kind: PlayerLetterKind =
+          data.kind === 'purchase_verified' ? 'purchase_verified' : 'welcome';
+        const edition: LicenseEdition | undefined =
+          data.edition === 'full' ? 'full' : data.edition === 'trial' ? 'trial' : undefined;
+        return {
+          id: d.id,
+          uid: String(data.uid || uid),
+          kind,
+          title: typeof data.title === 'string' ? data.title : 'Message from Sunline City',
+          body: typeof data.body === 'string' ? data.body : '',
+          orderCode: typeof data.orderCode === 'string' ? data.orderCode : undefined,
+          edition,
+          amountInr: typeof data.amountInr === 'number' ? data.amountInr : undefined,
+          utr: typeof data.utr === 'string' ? data.utr : undefined,
+          isRead: Boolean(data.isRead === true),
+          createdAtMs: data.createdAt?.toMillis?.() ?? Date.now(),
+        };
+      })
+      .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function markPlayerLetterRead(uid: string, messageId: string): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid) || !ID_RE.test(messageId)) {
+    return;
+  }
+  const path = `players/${uid}/messages/${messageId}`;
+  try {
+    await updateDoc(doc(db, 'players', uid, 'messages', messageId), {
+      isRead: true,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
   }
 }
 
