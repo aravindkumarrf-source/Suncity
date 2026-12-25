@@ -1959,18 +1959,67 @@ export class SunlineEngine {
         }
       } else if (v.isTraffic && v.driverId === 'ai') {
         const cruise = 135;
+        const fx = v.aiAxis === 'x' ? v.aiDir : 0;
+        const fy = v.aiAxis === 'x' ? 0 : v.aiDir;
+        v.angle = v.aiAxis === 'x' ? (v.aiDir === 1 ? 0 : Math.PI) : v.aiDir === 1 ? Math.PI / 2 : -Math.PI / 2;
+
+        let targetSpeed = cruise;
+
+        // Smoothly brake to a stop when the local player (on foot) enters this vehicle's pathway
+        if (combatActive && !this.currentVehicle) {
+          const pdx = this.playerX - v.x;
+          const pdy = this.playerY - v.y;
+          const fwd = pdx * fx + pdy * fy;
+          const lat = Math.abs(pdx * -fy + pdy * fx);
+          if (fwd > -10 && fwd < 130 && lat < 34) {
+            targetSpeed = fwd <= 52 ? 0 : Math.min(targetSpeed, cruise * ((fwd - 52) / 78));
+          }
+        }
+
+        // Also brake smoothly when any remote player on foot is inside the pathway
+        if (targetSpeed > 0) {
+          for (const rp of this.remotePlayers.values()) {
+            if (rp.inVehicle) continue;
+            const rdx = rp.x - v.x;
+            const rdy = rp.y - v.y;
+            const fwd = rdx * fx + rdy * fy;
+            const lat = Math.abs(rdx * -fy + rdy * fx);
+            if (fwd > -10 && fwd < 130 && lat < 34) {
+              targetSpeed = fwd <= 52 ? 0 : Math.min(targetSpeed, cruise * ((fwd - 52) / 78));
+            }
+          }
+        }
+
+        // Queue politely behind another vehicle stopped or slowed ahead in the same lane
+        if (targetSpeed > 0) {
+          for (const other of this.vehicles) {
+            if (other === v) continue;
+            const odx = other.x - v.x;
+            const ody = other.y - v.y;
+            const fwd = odx * fx + ody * fy;
+            const lat = Math.abs(odx * -fy + ody * fx);
+            if (fwd > 18 && fwd < 96 && lat < 28) {
+              targetSpeed = fwd <= 62 ? 0 : Math.min(targetSpeed, cruise * ((fwd - 62) / 34));
+            }
+          }
+        }
+
+        const currentSpd = v.vx * fx + v.vy * fy;
+        const rate = targetSpeed < currentSpd ? 260 : 140;
+        const nextSpd =
+          targetSpeed < currentSpd
+            ? Math.max(targetSpeed, currentSpd - rate * dt)
+            : Math.min(targetSpeed, currentSpd + rate * dt);
+
+        v.vx = fx * nextSpd;
+        v.vy = fy * nextSpd;
+        v.x += v.vx * dt;
+        v.y += v.vy * dt;
+
         if (v.aiAxis === 'x') {
-          v.angle = v.aiDir === 1 ? 0 : Math.PI;
-          v.vx = v.aiDir * cruise;
-          v.vy = 0;
-          v.x += v.vx * dt;
           if (v.x > WORLD_WIDTH - 220) v.x = 320;
           if (v.x < 300) v.x = WORLD_WIDTH - 240;
         } else {
-          v.angle = v.aiDir === 1 ? Math.PI / 2 : -Math.PI / 2;
-          v.vx = 0;
-          v.vy = v.aiDir * cruise;
-          v.y += v.vy * dt;
           if (v.y > WORLD_HEIGHT - 120) v.y = 140;
           if (v.y < 120) v.y = WORLD_HEIGHT - 140;
         }
@@ -1984,7 +2033,7 @@ export class SunlineEngine {
         const dx = this.playerX - v.x;
         const dy = this.playerY - v.y;
         const dist = Math.hypot(dx, dy);
-        const minDist = this.currentVehicle ? 34 : 24;
+        const minDist = this.currentVehicle ? 34 : 26;
         if (dist < minDist && dist > 0.01) {
           const nx = dx / dist;
           const ny = dy / dist;
@@ -2002,9 +2051,9 @@ export class SunlineEngine {
               if (v.isPolice) this.addWanted(Math.max(1, this.wanted));
             }
           } else {
-            const cruiserSpeed = Math.hypot(v.vx, v.vy);
+            const vehicleSpeed = Math.hypot(v.vx, v.vy);
             const yieldToPlayer =
-              v.isPolice && (v.driverId === null || policeStandoff || cruiserSpeed < 60);
+              v.isPolice && (v.driverId === null || policeStandoff || vehicleSpeed < 60);
             if (yieldToPlayer) {
               // Cool standoff: police car yields its spot instead of shoving the player
               v.x -= nx * push;
@@ -2012,11 +2061,17 @@ export class SunlineEngine {
               v.vx = 0;
               v.vy = 0;
             } else {
-              this.playerX += nx * push * 1.4;
-              this.playerY += ny * push * 1.4;
-              if (cruiserSpeed > 120) {
-                this.damagePlayer(8, v.isPolice ? 'Run down by pursuit' : 'Hit by traffic');
-              }
+              // Gently slow/stop vehicle and nudge player slowly out of the bumper pathway
+              v.vx *= Math.pow(0.04, dt);
+              v.vy *= Math.pow(0.04, dt);
+              const gentleNudge = Math.min(1.6, (minDist - dist) * 0.28);
+              const nudged = resolveCircleBuildingCollisions(
+                this.playerX + nx * gentleNudge,
+                this.playerY + ny * gentleNudge,
+                12
+              );
+              this.playerX = nudged.x;
+              this.playerY = nudged.y;
             }
           }
         }
