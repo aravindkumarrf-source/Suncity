@@ -72,6 +72,7 @@ async function startServer() {
         name: p.name,
         playerNumber: p.playerNumber,
         gender: p.gender ?? 'male',
+        guardActive: Boolean(p.guardActive),
         health: p.health,
         wanted: p.wanted,
         vehicleType: p.vehicleType,
@@ -147,6 +148,7 @@ async function startServer() {
           playerNumber: assignedNum,
           gender: sanitizeGender(parsed.gender),
           identityLocked: isLocked,
+          guardActive: Boolean(parsed.guardActive),
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, 1020),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, 1280),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, 0),
@@ -190,6 +192,7 @@ async function startServer() {
           playerNumber: current.playerNumber,
           gender: current.identityLocked ? (current.gender ?? 'male') : (parsed.gender ? sanitizeGender(parsed.gender) : (current.gender ?? 'male')),
           identityLocked: current.identityLocked || Boolean(parsed.identityLocked),
+          guardActive: typeof parsed.guardActive === 'boolean' ? parsed.guardActive : Boolean(current.guardActive),
           x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
           y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
           angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
@@ -218,6 +221,7 @@ async function startServer() {
             id,
             shooterId: id,
             shooterName: current.name,
+            shooterGuard: Boolean(current.guardActive),
             x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
             y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
             angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
@@ -232,6 +236,8 @@ async function startServer() {
         if (!victim) return;
         const killerId = sanitizeString(parsed.killerId, 64, '');
         const killer = killerId ? players.get(killerId) : undefined;
+        // Authoritative Guard Mode check: no PvP takedowns while either player is guarded
+        if (victim.guardActive || killer?.guardActive) return;
         const killerName = killer?.name ?? sanitizeString(parsed.killerName, 28, 'Rival Driver');
         broadcast({
           type: 'fx:takedown',

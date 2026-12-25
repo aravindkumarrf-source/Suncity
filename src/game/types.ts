@@ -12,6 +12,8 @@ export const OWNER_FIXED_GENDER: PlayerGender = 'male';
 export const PLAYER_MAX_HEALTH = 180;
 export const PLAYER_START_ARMOR = 75;
 export const BOT_MAX_HEALTH = 220;
+export const GUARD_MODE_DURATION_SEC = 600; // 10 minutes active
+export const GUARD_MODE_COOLDOWN_SEC = 600; // 10 minutes cooldown after deactivation/expiry
 
 export function generateFixedPlayerIdentity(
   rawName: string,
@@ -345,6 +347,7 @@ export interface RemotePlayerState {
   playerNumber?: number;
   gender?: PlayerGender;
   identityLocked?: boolean;
+  guardActive?: boolean;
   x: number;
   y: number;
   angle: number;
@@ -483,6 +486,9 @@ export interface GameHudSnapshot {
   timeOfDay: TimeOfDay;
   cameraMode: CameraMode;
   muted: boolean;
+  guardActive: boolean;
+  guardRemainingSec: number;
+  guardCooldownSec: number;
   policeStop: PoliceStopPrompt | null;
   taskStats: TaskProgressStats;
 }
@@ -505,6 +511,7 @@ export interface ServerToClientMessage {
   id?: string;
   shooterId?: string;
   shooterName?: string;
+  shooterGuard?: boolean;
   killerId?: string;
   killerName?: string;
   targetId?: string;
@@ -522,6 +529,7 @@ export interface ClientToServerMessage {
   name?: string;
   gender?: PlayerGender;
   identityLocked?: boolean;
+  guardActive?: boolean;
   x?: number;
   y?: number;
   angle?: number;

@@ -16,6 +16,8 @@ import { GameAudio } from './audio';
 import { InputManager, type GamepadDiagnostics } from './inputManager';
 import {
   BOT_MAX_HEALTH,
+  GUARD_MODE_COOLDOWN_SEC,
+  GUARD_MODE_DURATION_SEC,
   PLAYER_MAX_HEALTH,
   PLAYER_START_ARMOR,
   VEHICLE_SPECS,
@@ -115,6 +117,7 @@ interface Bullet {
   color: string;
   shooterId?: string;
   shooterName?: string;
+  shooterGuard?: boolean;
   botName?: string;
 }
 
@@ -259,6 +262,9 @@ export class SunlineEngine {
   private playerName = 'Driver';
   private playerGender: PlayerGender = 'male';
   private identityLocked = false;
+  private guardActiveUntilMs = 0;
+  private guardCooldownUntilMs = 0;
+  private lastGuardNoticeAt = -10;
   private cash = 2500;
   private score = 0;
   private respect = 0;
@@ -352,11 +358,113 @@ export class SunlineEngine {
     this.input = new InputManager();
     this.audio = new GameAudio();
 
+    this.loadGuardState();
     this.initWorld();
     this.resize();
     window.addEventListener('resize', this.resize);
     this.input.attach();
     this.connectWebSocket();
+  }
+
+  private loadGuardState() {
+    try {
+      const raw = window.localStorage.getItem('sunline_guard_state_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { activeUntilMs?: unknown; cooldownUntilMs?: unknown };
+      const now = Date.now();
+      const activeUntil = typeof parsed.activeUntilMs === 'number' && Number.isFinite(parsed.activeUntilMs) ? parsed.activeUntilMs : 0;
+      const cooldownUntil = typeof parsed.cooldownUntilMs === 'number' && Number.isFinite(parsed.cooldownUntilMs) ? parsed.cooldownUntilMs : 0;
+      if (activeUntil > now) {
+        this.guardActiveUntilMs = Math.min(activeUntil, now + GUARD_MODE_DURATION_SEC * 1000);
+        this.guardCooldownUntilMs = 0;
+      } else if (activeUntil > 0 && activeUntil <= now) {
+        // Guard finished while away — apply remaining 10-min cooldown from expiry time
+        const derivedCooldown = activeUntil + GUARD_MODE_COOLDOWN_SEC * 1000;
+        this.guardActiveUntilMs = 0;
+        this.guardCooldownUntilMs = derivedCooldown > now ? derivedCooldown : 0;
+      } else if (cooldownUntil > now) {
+        this.guardActiveUntilMs = 0;
+        this.guardCooldownUntilMs = Math.min(cooldownUntil, now + GUARD_MODE_COOLDOWN_SEC * 1000);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private saveGuardState() {
+    try {
+      window.localStorage.setItem(
+        'sunline_guard_state_v1',
+        JSON.stringify({
+          activeUntilMs: this.guardActiveUntilMs,
+          cooldownUntilMs: this.guardCooldownUntilMs,
+        })
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private isGuardActive(now = Date.now()): boolean {
+    if (this.guardActiveUntilMs > 0 && now >= this.guardActiveUntilMs) {
+      this.guardActiveUntilMs = 0;
+      this.guardCooldownUntilMs = now + GUARD_MODE_COOLDOWN_SEC * 1000;
+      this.saveGuardState();
+      this.emitAlert('Guard Mode ended — 10 min cooldown started');
+      this.pushGuardUpdateWs();
+    }
+    return this.guardActiveUntilMs > now;
+  }
+
+  public toggleGuardMode(): boolean {
+    const now = Date.now();
+    if (this.isGuardActive(now)) {
+      this.guardActiveUntilMs = 0;
+      this.guardCooldownUntilMs = now + GUARD_MODE_COOLDOWN_SEC * 1000;
+      this.saveGuardState();
+      this.emitAlert('Guard Mode OFF — 10 min cooldown started');
+      this.pushGuardUpdateWs();
+      this.pushHud();
+      return false;
+    }
+    if (this.guardCooldownUntilMs > now) {
+      const left = Math.ceil((this.guardCooldownUntilMs - now) / 1000);
+      const m = Math.floor(left / 60);
+      const s = left % 60;
+      this.emitAlert(`Guard Mode recharging (${m}:${String(s).padStart(2, '0')} left)`);
+      this.pushHud();
+      return false;
+    }
+    this.guardActiveUntilMs = now + GUARD_MODE_DURATION_SEC * 1000;
+    this.guardCooldownUntilMs = 0;
+    this.saveGuardState();
+    this.emitAlert('Guard Mode ON (10 min) — PvP blocked, bots OK');
+    this.pushGuardUpdateWs();
+    this.pushHud();
+    return true;
+  }
+
+  private pushGuardUpdateWs() {
+    if (!this.wsConnected || this.ws?.readyState !== WebSocket.OPEN) return;
+    this.sendWs({
+      type: 'player:update',
+      name: this.playerName,
+      gender: this.playerGender,
+      identityLocked: this.identityLocked,
+      guardActive: this.guardActiveUntilMs > Date.now(),
+      x: Math.round(this.playerX * 10) / 10,
+      y: Math.round(this.playerY * 10) / 10,
+      angle: Math.round(this.playerAngle * 100) / 100,
+      speed: this.currentVehicle ? Math.round(Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy)) : 0,
+      inVehicle: Boolean(this.currentVehicle),
+      vehicleType: this.currentVehicle?.type ?? this.preferredVehicle,
+      paint: this.currentVehicle?.paint ?? this.preferredPaint,
+      wanted: this.wanted,
+      health: Math.round(this.playerHealth),
+      carryingLoot: this.carryingLoot,
+      isBoosting: this.playerIsBoosting,
+      isFounder: this.isFounder,
+    });
   }
 
   public setMinimapCanvas(el: HTMLCanvasElement | null) {
@@ -410,6 +518,7 @@ export class SunlineEngine {
         name: this.playerName,
         gender: this.playerGender,
         identityLocked: this.identityLocked,
+        guardActive: this.isGuardActive(),
         x: this.playerX,
         y: this.playerY,
         angle: this.playerAngle,
@@ -887,6 +996,7 @@ export class SunlineEngine {
           name: this.playerName,
           gender: this.playerGender,
           identityLocked: this.identityLocked,
+          guardActive: this.isGuardActive(),
           x: this.playerX,
           y: this.playerY,
           angle: this.playerAngle,
@@ -941,6 +1051,7 @@ export class SunlineEngine {
             color: msg.shooterId ? '#FF6B35' : '#FBBF24',
             shooterId: msg.shooterId,
             shooterName: msg.shooterName,
+            shooterGuard: Boolean(msg.shooterGuard),
           });
         } else if (msg.type === 'fx:takedown' && msg.killerId && msg.targetName) {
           if (this.selfId && msg.killerId === this.selfId) {
@@ -1636,6 +1747,17 @@ export class SunlineEngine {
         // Enemy police, bot rival, or human rival player shot hitting player
         if (Math.hypot(b.x - this.playerX, b.y - this.playerY) < (this.currentVehicle ? 26 : 15)) {
           if (b.shooterId && b.shooterName) {
+            const shooterRemote = this.remotePlayers.get(b.shooterId);
+            if (this.isGuardActive() || b.shooterGuard || shooterRemote?.guardActive) {
+              // Guard Mode: no real player vs real player damage in either direction
+              this.spawnSparks(b.x, b.y, 5, '#38BDF8');
+              if (this.timeSec - this.lastGuardNoticeAt > 1.8) {
+                this.lastGuardNoticeAt = this.timeSec;
+                this.spawnPopup(this.playerX, this.playerY - 30, 'GUARDED', '#38BDF8');
+              }
+              this.bullets.splice(i, 1);
+              continue;
+            }
             this.lastPvpAttacker = {
               id: b.shooterId,
               name: b.shooterName,
@@ -1702,6 +1824,7 @@ export class SunlineEngine {
         name: this.playerName,
         gender: this.playerGender,
         identityLocked: this.identityLocked,
+        guardActive: this.isGuardActive(),
         x: Math.round(this.playerX * 10) / 10,
         y: Math.round(this.playerY * 10) / 10,
         angle: Math.round(this.playerAngle * 100) / 100,
@@ -2382,6 +2505,11 @@ export class SunlineEngine {
       timeOfDay: this.timeOfDay,
       cameraMode: this.cameraMode,
       muted: this.audio.isMuted(),
+      guardActive: this.isGuardActive(),
+      guardRemainingSec: Math.max(0, Math.ceil((this.guardActiveUntilMs - Date.now()) / 1000)),
+      guardCooldownSec: this.isGuardActive()
+        ? 0
+        : Math.max(0, Math.ceil((this.guardCooldownUntilMs - Date.now()) / 1000)),
       policeStop: (() => {
         const demanding = this.officers.find((o) => o.state === 'demanding' && !o.demandDismissed);
         if (!demanding || this.wanted <= 0 || this.currentVehicle) return null;
@@ -2604,18 +2732,32 @@ export class SunlineEngine {
       ctx.restore();
     }
 
-    // Remote Multiplayer Players (in cars or on foot) — unique Name #Number + gender + live health bar
+    // Remote Multiplayer Players (in cars or on foot) — unique Name + gender + guard shield + live health bar
     for (const rp of this.remotePlayers.values()) {
       const rpGender: PlayerGender = rp.gender === 'female' ? 'female' : 'male';
       const rpGenderMark = rpGender === 'female' ? '♀' : '♂';
+      const rpGuardMark = rp.guardActive ? ' 🛡' : '';
+      if (rp.guardActive) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.timeSec * 4.5);
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${0.5 + pulse * 0.35})`;
+        ctx.fillStyle = `rgba(56, 189, 248, ${0.07 + pulse * 0.05})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(rp.rx, rp.ry, rp.inVehicle ? 38 : 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
       if (rp.inVehicle) {
         this.drawVehicle(ctx, rp.rx, rp.ry, rp.ra, rp.vehicleType, rp.paint, false, rp.isBoosting, 0, pal.lightsOn, false);
       } else {
         this.drawOnFootPlayer(ctx, rp.rx, rp.ry, rp.ra, rpGender === 'female' ? '#F472B6' : '#38BDF8', rp.ra, rpGender);
       }
-      const remoteLabel = rp.identityLocked
+      const remoteBase = rp.identityLocked
         ? `${rp.name} ${rpGenderMark}`
         : `${rp.playerNumber ? `${rp.name} #${rp.playerNumber}` : rp.name} ${rpGenderMark}`;
+      const remoteLabel = `${remoteBase}${rpGuardMark}`;
       this.drawPlayerTagAndHealth(
         ctx,
         rp.rx,
@@ -2783,10 +2925,26 @@ export class SunlineEngine {
       }
     }
 
-    // Local Player floating unique Name #Number + gender + live health bar (kept upright)
+    // Local Guard Mode Shield Aura (blocks PvP both ways; bots still active)
+    const localGuardOn = this.isGuardActive();
+    if (localGuardOn && (this.phase === 'PLAYING' || this.phase === 'PAUSED')) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.timeSec * 4.5);
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${0.55 + pulse * 0.35})`;
+      ctx.fillStyle = `rgba(56, 189, 248, ${0.08 + pulse * 0.05})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(this.playerX, this.playerY, this.currentVehicle ? 39 : 23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Local Player floating unique Name + gender + guard badge + live health bar (kept upright)
     if (this.phase === 'PLAYING' || this.phase === 'PAUSED') {
       const genderMark = this.playerGender === 'female' ? '♀' : '♂';
-      const localLabel = `${this.getLocalPlayerTag()} ${genderMark}`;
+      const guardMark = localGuardOn ? ' 🛡' : '';
+      const localLabel = `${this.getLocalPlayerTag()} ${genderMark}${guardMark}`;
       this.drawPlayerTagAndHealth(
         ctx,
         this.playerX,

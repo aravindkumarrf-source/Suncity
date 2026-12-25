@@ -106,6 +106,9 @@ const INITIAL_HUD: GameHudSnapshot = {
   timeOfDay: 'golden',
   cameraMode: 'rotate',
   muted: false,
+  guardActive: false,
+  guardRemainingSec: 0,
+  guardCooldownSec: 0,
   policeStop: null,
   taskStats: {
     heists: 0,
@@ -1144,6 +1147,7 @@ function MainApp() {
             resetInText={resetInText}
             onToggleVirtualJoystick={() => setShowVirtualJoystick((v) => !v)}
             onToggleCameraMode={handleToggleCameraMode}
+            onToggleGuardMode={() => engineRef.current?.toggleGuardMode()}
             onToggleMute={handleToggleMute}
             onCycleTime={handleCycleTime}
             onPause={() => engineRef.current?.pauseGame()}

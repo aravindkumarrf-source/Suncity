@@ -8,7 +8,9 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Shield,
   ShieldAlert,
+  ShieldCheck,
   Star,
   Sun,
   Moon,
@@ -33,6 +35,7 @@ interface GameHudProps {
   resetInText: string;
   onToggleVirtualJoystick: () => void;
   onToggleCameraMode: () => void;
+  onToggleGuardMode: () => void;
   onToggleMute: () => void;
   onCycleTime: (next: TimeOfDay) => void;
   onPause: () => void;
@@ -64,6 +67,7 @@ export function GameHud({
   resetInText,
   onToggleVirtualJoystick,
   onToggleCameraMode,
+  onToggleGuardMode,
   onToggleMute,
   onCycleTime,
   onPause,
@@ -108,6 +112,7 @@ export function GameHud({
             <div className="flex items-center justify-between gap-2 text-[11px]">
               <span className="font-semibold text-[#F1F5F9] truncate max-w-[155px]">
                 {hud.playerTag} {hud.gender === 'female' ? '♀' : '♂'}
+                {hud.guardActive ? ' 🛡' : ''}
               </span>
               <span
                 className={`font-mono-num font-bold shrink-0 ${
@@ -150,6 +155,14 @@ export function GameHud({
             </span>
             <span aria-hidden="true">·</span>
             <span className="capitalize">{hud.activeControl}</span>
+            {hud.guardActive && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-num font-semibold text-[#7DD3FC]">
+                  Guard {formatFreePlayClock(hud.guardRemainingSec)} (PvP OFF)
+                </span>
+              </>
+            )}
             {trialRemainingSec !== null && (
               <>
                 <span aria-hidden="true">·</span>
@@ -259,7 +272,39 @@ export function GameHud({
           </div>
 
           {/* Functional Compact Action Bar */}
-          <div className="pointer-events-auto flex items-center gap-1.5">
+          <div className="pointer-events-auto flex flex-wrap justify-end items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onToggleGuardMode}
+              disabled={!hud.guardActive && hud.guardCooldownSec > 0}
+              title={
+                hud.guardActive
+                  ? 'Guard Mode ON (10 min): No PvP with real players, bots OK. Click to turn OFF (starts 10 min cooldown).'
+                  : hud.guardCooldownSec > 0
+                  ? `Guard Mode recharging (${formatFreePlayClock(hud.guardCooldownSec)} left)`
+                  : 'Turn ON Guard Mode for 10 minutes (blocks real-player PvP; bots still active)'
+              }
+              className={`h-9 px-2.5 rounded-md border text-xs font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap tabular-nums ${
+                hud.guardActive
+                  ? 'bg-[#0EA5E9]/28 border-[#38BDF8] text-[#E0F2FE] hover:bg-[#0EA5E9]/38'
+                  : hud.guardCooldownSec > 0
+                  ? 'bg-[#0B0F14]/70 border-white/10 text-[#64748B] cursor-not-allowed'
+                  : 'bg-[#0B0F14]/80 border-[#38BDF8]/45 text-[#BAE6FD] hover:bg-[#0EA5E9]/18'
+              }`}
+            >
+              {hud.guardActive ? (
+                <ShieldCheck className="w-3.5 h-3.5 text-[#7DD3FC]" />
+              ) : (
+                <Shield className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {hud.guardActive
+                  ? `Guard ${formatFreePlayClock(hud.guardRemainingSec)}`
+                  : hud.guardCooldownSec > 0
+                  ? `CD ${formatFreePlayClock(hud.guardCooldownSec)}`
+                  : 'Guard'}
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setTasksOpen((v) => !v)}
@@ -575,6 +620,27 @@ export function GameHud({
                   className="font-mono-num text-xs px-2.5 py-1 rounded bg-[#18212D] hover:bg-[#243245] border border-white/15 text-[#F3DF9A] transition-colors"
                 >
                   {hud.cameraMode === 'rotate' ? 'Rotate (Heading-Up)' : 'Fixed (North-Up)'}
+                </button>
+              </div>
+              <div className="flex justify-between items-center pt-1">
+                <span>Guard Mode (10m)</span>
+                <button
+                  type="button"
+                  onClick={onToggleGuardMode}
+                  disabled={!hud.guardActive && hud.guardCooldownSec > 0}
+                  className={`font-mono-num text-xs px-2.5 py-1 rounded border transition-colors ${
+                    hud.guardActive
+                      ? 'bg-[#0EA5E9]/25 hover:bg-[#0EA5E9]/35 border-[#38BDF8] text-[#E0F2FE]'
+                      : hud.guardCooldownSec > 0
+                      ? 'bg-white/5 border-white/10 text-[#64748B] cursor-not-allowed'
+                      : 'bg-[#18212D] hover:bg-[#243245] border-[#38BDF8]/45 text-[#BAE6FD]'
+                  }`}
+                >
+                  {hud.guardActive
+                    ? `ON · ${formatFreePlayClock(hud.guardRemainingSec)} (Turn OFF)`
+                    : hud.guardCooldownSec > 0
+                    ? `Cooldown · ${formatFreePlayClock(hud.guardCooldownSec)}`
+                    : 'Turn ON (10 min)'}
                 </button>
               </div>
               <div className="flex justify-between items-center pt-1">
