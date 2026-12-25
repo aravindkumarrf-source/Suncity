@@ -48,6 +48,7 @@ import {
   type OrderSettlementStatus,
   type PlayerGender,
   type PlayerProfile,
+  type RecentApproval,
   type RunSessionRecord,
   type SaleOrder,
   type StoreUpiConfig,
@@ -746,9 +747,12 @@ export async function fetchDailyFreePlay(
       ? data.dateKey
       : todayDateKey;
     const storedUsed = clampInt(Number(data.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // One-time 5-minute free trial per user: cumulative usedSec NEVER resets on a new day
+    // Daily 15-minute free play: resets to 0 on every new calendar day
+    if (storedDate < todayDateKey) {
+      return { dateKey: todayDateKey, usedSec: 0 };
+    }
     return {
-      dateKey: storedDate > todayDateKey ? storedDate : todayDateKey,
+      dateKey: storedDate,
       usedSec: storedUsed,
     };
   } catch (error) {
@@ -780,11 +784,11 @@ export async function saveDailyFreePlay(
     const existingData = snap.data();
     const existingDate = typeof existingData.dateKey === 'string' ? existingData.dateKey : '';
     const existingUsed = clampInt(Number(existingData.usedSec), 0, FREE_PLAY_DURATION_SEC);
-    // Strict lifetime monotonic rule: never lower usedSec or roll back dateKey
-    const nextDate = dateKey >= existingDate ? dateKey : existingDate;
-    if (safeUsed <= existingUsed) return;
+    // Never roll back to an earlier date; reset allowed when moving to a new calendar day
+    if (dateKey < existingDate) return;
+    if (dateKey === existingDate && safeUsed <= existingUsed) return;
     await updateDoc(ref, {
-      dateKey: nextDate,
+      dateKey,
       usedSec: safeUsed,
       updatedAt: serverTimestamp(),
     });
@@ -940,9 +944,59 @@ export async function approveUpiOrder(order: SaleOrder): Promise<void> {
       updatedAt: serverTimestamp(),
     });
 
+    // Public-safe record containing ONLY unique game name, plan tier, and approval timestamp (no PII)
+    const recentApprovalRef = doc(db, 'recentApprovals', order.id);
+    batch.set(recentApprovalRef, {
+      buyerName: sanitizeDisplayName(order.buyerName),
+      edition: order.edition,
+      approvedAt: serverTimestamp(),
+    });
+
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `orders/${order.id}`);
+  }
+}
+
+export async function fetchRecentApprovals(maxRows = 5): Promise<RecentApproval[]> {
+  const path = 'recentApprovals';
+  const safeLimit = Math.max(1, Math.min(maxRows, 10));
+  try {
+    const q = query(
+      collection(db, path),
+      orderBy('approvedAt', 'desc'),
+      limit(safeLimit)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        buyerName: sanitizeDisplayName(typeof data.buyerName === 'string' ? data.buyerName : 'Player'),
+        edition: data.edition === 'full' ? 'full' : 'trial',
+        approvedAtMs: data.approvedAt?.toMillis?.() ?? Date.now(),
+      };
+    });
+  } catch (error) {
+    // Graceful fallback while index initializes or before first approval is written
+    try {
+      const fallbackQ = query(collection(db, path), limit(safeLimit));
+      const snap = await getDocs(fallbackQ);
+      return snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            buyerName: sanitizeDisplayName(typeof data.buyerName === 'string' ? data.buyerName : 'Player'),
+            edition: (data.edition === 'full' ? 'full' : 'trial') as LicenseEdition,
+            approvedAtMs: data.approvedAt?.toMillis?.() ?? 0,
+          };
+        })
+        .sort((a, b) => b.approvedAtMs - a.approvedAtMs);
+    } catch {
+      console.warn('Could not load recent approvals:', error);
+      return [];
+    }
   }
 }
 

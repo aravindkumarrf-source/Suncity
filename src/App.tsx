@@ -11,6 +11,7 @@ import {
   fetchMyOrders,
   fetchOwnerOrders,
   fetchPlayerSessions,
+  fetchRecentApprovals,
   fetchStoreUpiConfig,
   lockPlayerIdentity,
   recordGameSession,
@@ -50,6 +51,7 @@ import {
   type PlayerGender,
   type LicenseEdition,
   type PlayerProfile,
+  type RecentApproval,
   type RunSessionRecord,
   type SaleOrder,
   type StoreUpiConfig,
@@ -297,6 +299,7 @@ function MainApp() {
   const [upiConfig, setUpiConfig] = useState<StoreUpiConfig>(DEFAULT_UPI_CONFIG);
   const [myOrders, setMyOrders] = useState<SaleOrder[]>([]);
   const [ownerOrders, setOwnerOrders] = useState<SaleOrder[]>([]);
+  const [recentApprovals, setRecentApprovals] = useState<RecentApproval[]>([]);
   const [ownerOrdersLoading, setOwnerOrdersLoading] = useState(false);
   const [ownerActionBusyId, setOwnerActionBusyId] = useState<string | null>(null);
   const [upiSaveBusy, setUpiSaveBusy] = useState(false);
@@ -326,7 +329,7 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit & Firestore-backed 5-minute free play window (4:00 PM – 9:00 PM local time)
+  // Daily 10-takedown PvP limit & Firestore-backed daily 15-minute free play (always available 24/7)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
   const [resetInText, setResetInText] = useState(() => formatUntilTomorrow());
@@ -376,6 +379,11 @@ function MainApp() {
         setDailyTakedownsUsed(0);
         setDailyResetNotice('');
         saveDailyTakedowns(userUidRef.current, 0);
+        // Reset daily 15-minute free play allowance on new calendar day
+        freePlayUsedRef.current = 0;
+        lastSyncedFreePlayRef.current = 0;
+        setFreePlayUsedSec(0);
+        setFreePlayNotice('');
       }
       setResetInText(formatUntilTomorrow());
       setFreePlayWindowOpen(isFreePlayWindowOpen());
@@ -499,6 +507,11 @@ function MainApp() {
     setUpiConfig(cfg);
   }, []);
 
+  const loadRecentApprovals = useCallback(async () => {
+    const rows = await fetchRecentApprovals(5);
+    setRecentApprovals(rows);
+  }, []);
+
   // Auth state observer
   useEffect(() => {
     void loadUpiConfig();
@@ -515,6 +528,7 @@ function MainApp() {
           ]);
           setProfile(p);
           setLicense(resolveOwnerFounderLicense(nextUser, lic));
+          dailyDateRef.current = fp.dateKey;
           freePlayUsedRef.current = fp.usedSec;
           lastSyncedFreePlayRef.current = fp.usedSec;
           setFreePlayUsedSec(fp.usedSec);
@@ -543,8 +557,9 @@ function MainApp() {
       }
     });
     void loadLeaderboard();
+    void loadRecentApprovals();
     return unsub;
-  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadSessions, loadUpiConfig]);
+  }, [loadLeaderboard, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig]);
 
   // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
   useEffect(() => {
@@ -796,7 +811,7 @@ function MainApp() {
     setOwnerActionBusyId(order.id);
     try {
       await approveUpiOrder(order);
-      await loadOwnerOrders();
+      await Promise.all([loadOwnerOrders(), loadRecentApprovals()]);
       if (user && order.buyerUid === user.uid) {
         void handleRefreshAccessStatus();
       }
@@ -833,24 +848,18 @@ function MainApp() {
   const dailyLivesLeft = Math.max(0, DAILY_TAKEDOWN_LIMIT - dailyTakedownsUsed);
   const isDailyLocked = dailyLivesLeft <= 0;
 
-  // Countdown tick while a logged-in non-paid user is actively playing free play time (synced to Firestore)
+  // Countdown tick while a logged-in non-paid user is actively playing daily free play time (always open 24/7)
   useEffect(() => {
     if (!isFreePlaySession || !isPlayingView || hasValidPlayAccess || hud.phase !== 'PLAYING') {
       return;
     }
     const timer = window.setInterval(() => {
-      const windowOpenNow = isFreePlayWindowOpen();
-      setFreePlayWindowOpen(windowOpenNow);
-      if (!windowOpenNow) {
-        flushFreePlayUsage(true);
-        setFreePlayOpensInText(formatUntilFreePlayWindow());
-        setIsFreePlaySession(false);
-        setIsPlayingView(false);
-        engineRef.current?.pauseGame();
-        setFreePlayNotice(
-          'Free play window closed (open daily 4:00 PM – 9:00 PM). Your remaining trial minutes are saved for the next open window, or upgrade for 24/7 play.'
-        );
-        return;
+      const today = getLocalDateKey();
+      if (today !== dailyDateRef.current) {
+        dailyDateRef.current = today;
+        freePlayUsedRef.current = 0;
+        lastSyncedFreePlayRef.current = 0;
+        setFreePlayUsedSec(0);
       }
       const next = Math.min(FREE_PLAY_DURATION_SEC, freePlayUsedRef.current + 1);
       freePlayUsedRef.current = next;
@@ -862,7 +871,7 @@ function MainApp() {
     return () => window.clearInterval(timer);
   }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, hud.phase, flushFreePlayUsage]);
 
-  // End active free play session cleanly as soon as the 5-minute allowance is used up
+  // End active free play session cleanly as soon as today's 15-minute allowance is used up
   useEffect(() => {
     if (
       !isFreePlaySession ||
@@ -877,12 +886,12 @@ function MainApp() {
     setIsPlayingView(false);
     engineRef.current?.pauseGame();
     setFreePlayNotice(
-      'Your one-time 5-minute free trial has ended! Upgrade to a membership to keep playing anytime.'
+      `Today's 15 minutes of free play are used! Your next 15 free minutes unlock in ${resetInText}, or upgrade to play anytime.`
     );
     setPurchasePlan('trial');
     setPurchaseError('');
     setPurchaseOpen(true);
-  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, freePlayUsedSec, flushFreePlayUsage]);
+  }, [isFreePlaySession, isPlayingView, hasValidPlayAccess, freePlayUsedSec, flushFreePlayUsage, resetInText]);
 
   const handleStartFreePlay = async () => {
     if (!user) {
@@ -893,34 +902,29 @@ function MainApp() {
       handleLaunchGame();
       return;
     }
-    if (!isFreePlayWindowOpen()) {
-      setFreePlayWindowOpen(false);
-      const opensIn = formatUntilFreePlayWindow();
-      setFreePlayOpensInText(opensIn);
-      setFreePlayNotice(
-        `Free gameplay is open every day from 4:00 PM to 9:00 PM only. Opens in ${opensIn}.`
-      );
-      document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
-      return;
-    }
-    // Always re-check latest DB value before entering so multi-device usage stays in sync
-    let latestUsed = freePlayUsedRef.current;
+    // Always re-check latest DB value before entering so multi-device usage & daily reset stay in sync
+    const today = getLocalDateKey();
+    const rolledOver = today !== dailyDateRef.current;
+    let latestUsed = rolledOver ? 0 : freePlayUsedRef.current;
     try {
-      const latest = await fetchDailyFreePlay(user.uid, getLocalDateKey());
-      latestUsed = Math.max(latestUsed, latest.usedSec);
+      const latest = await fetchDailyFreePlay(user.uid, today);
+      latestUsed = rolledOver || latest.dateKey !== dailyDateRef.current
+        ? latest.usedSec
+        : Math.max(latestUsed, latest.usedSec);
+      dailyDateRef.current = latest.dateKey;
       freePlayUsedRef.current = latestUsed;
       lastSyncedFreePlayRef.current = latest.usedSec;
       setFreePlayUsedSec(latestUsed);
       setFreePlayLoaded(true);
     } catch {
       if (!freePlayLoaded) {
-        setFreePlayNotice('Could not verify your free trial status. Please try again in a moment.');
+        setFreePlayNotice('Could not verify your daily free play status. Please try again in a moment.');
         return;
       }
     }
     if (latestUsed >= FREE_PLAY_DURATION_SEC) {
       setFreePlayNotice(
-        'Your one-time 5-minute free trial has already been used on this account. Upgrade to continue playing 24/7!'
+        `You have used today's 15 free minutes! Come back tomorrow (${resetInText}) for another 15 free minutes, or upgrade for unlimited 24/7 play.`
       );
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;
@@ -1284,21 +1288,20 @@ function MainApp() {
                   </p>
                 </div>
 
-                {/* Eye-Catching One-Time 5-Minute Free Trial Offer */}
+                {/* Eye-Catching Daily 15-Minute Free Play Offer (Always Available 24/7) */}
                 {!hasValidPlayAccess && (
                   <a
                     href="#free-play"
                     className="group inline-flex flex-wrap items-center gap-x-3 gap-y-1 max-w-xl rounded-lg border-2 border-[#34D399]/75 bg-gradient-to-r from-[#052E16]/92 via-[#064E3B]/88 to-[#1F2937]/88 px-4 py-3 shadow-[0_14px_34px_-10px_rgba(52,211,153,0.48)] hover:border-[#6EE7B7] transition-all"
                   >
                     <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-[0.14em] text-[#052E16] bg-[#34D399] px-2 py-0.5 rounded">
-                      FREE OFFER
+                      FREE DAILY
                     </span>
                     <span className="text-sm sm:text-base font-extrabold text-white leading-tight">
-                      <span className="text-[#6EE7B7]">5 Minutes Free Play</span> — One Time Per User
+                      <span className="text-[#6EE7B7]">15 Minutes Free</span> Every Day
                     </span>
-                    <span className="text-xs font-medium text-[#D1FAE5] tabular-nums">
-                      · Open 4:00 PM – 9:00 PM daily{' '}
-                      {freePlayWindowOpen ? '(OPEN NOW)' : `(Opens in ${freePlayOpensInText})`}
+                    <span className="text-xs font-medium text-[#D1FAE5]">
+                      · Always available 24/7 (no time window)
                     </span>
                   </a>
                 )}
@@ -1350,12 +1353,12 @@ function MainApp() {
                         {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
                       </button>
                       <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
-                        5 min FREE (one time per user, 4 PM – 9 PM) · Login required
+                        15 min FREE every day · Always available 24/7
                       </span>
                     </div>
                   ) : (
                     <>
-                      {freePlayWindowOpen && freePlayRemainingSec > 0 && (
+                      {freePlayRemainingSec > 0 && (
                         <button
                           type="button"
                           onClick={handleStartFreePlay}
@@ -1456,15 +1459,15 @@ function MainApp() {
                   }`}
                 >
                   {!user
-                    ? 'Free 5m (1× per user · 4–9 PM)'
+                    ? '15 min FREE daily · Always open'
                     : license?.edition === 'full'
                     ? 'Founders Edition Active'
                     : license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0
                     ? `Monthly Subscription · ${formatPassRemaining(trialRemainingSec)} left`
                     : license?.edition === 'trial'
                     ? 'Monthly Subscription Expired'
-                    : freePlayWindowOpen && freePlayRemainingSec > 0
-                    ? `Free Play · ${formatFreePlayClock(freePlayRemainingSec)} left`
+                    : freePlayRemainingSec > 0
+                    ? `Daily Free · ${formatFreePlayClock(freePlayRemainingSec)} left`
                     : `₹${GAME_TRIAL_PRICE_INR} / Month · ₹${GAME_PRICE_INR} Lifetime`}
                 </button>
               </div>
@@ -1515,10 +1518,12 @@ function MainApp() {
             freePlayWindowOpen={freePlayWindowOpen}
             freePlayOpensInText={freePlayOpensInText}
             freePlayNotice={freePlayNotice}
+            resetInText={resetInText}
             hasPaidPlayAccess={hasValidPlayAccess}
             upiConfig={upiConfig}
             myOrders={myOrders}
             ownerOrders={ownerOrders}
+            recentApprovals={recentApprovals}
             ownerOrdersLoading={ownerOrdersLoading}
             ownerActionBusyId={ownerActionBusyId}
             upiSaveBusy={upiSaveBusy}

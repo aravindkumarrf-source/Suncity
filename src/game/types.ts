@@ -184,29 +184,16 @@ export const GAME_TRIAL_DURATION_SEC = 2592000; // 30 days (monthly subscription
 export const GAME_PRICE_INR = 791;
 export const SELLER_PAYOUT_EMAIL = 'aravindkumarrf@gmail.com';
 export const DAILY_TAKEDOWN_LIMIT = 10;
-export const FREE_PLAY_DURATION_SEC = 300; // 5 minutes per logged-in player per day
-export const FREE_PLAY_START_HOUR = 16; // 4:00 PM local time
-export const FREE_PLAY_END_HOUR = 21; // 9:00 PM local time
+export const FREE_PLAY_DURATION_SEC = 900; // 15 minutes per logged-in player per day (always available 24/7)
+export const FREE_PLAY_START_HOUR = 0;
+export const FREE_PLAY_END_HOUR = 24;
 
-export function isFreePlayWindowOpen(now = new Date()): boolean {
-  const hour = now.getHours();
-  return hour >= FREE_PLAY_START_HOUR && hour < FREE_PLAY_END_HOUR;
+export function isFreePlayWindowOpen(): boolean {
+  return true;
 }
 
-export function formatUntilFreePlayWindow(now = new Date()): string {
-  const target = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() + (now.getHours() >= FREE_PLAY_END_HOUR ? 1 : 0),
-    FREE_PLAY_START_HOUR,
-    0,
-    0,
-    0
-  );
-  const diffMin = Math.max(1, Math.ceil((target.getTime() - now.getTime()) / 60000));
-  const h = Math.floor(diffMin / 60);
-  const m = diffMin % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+export function formatUntilFreePlayWindow(): string {
+  return '0m';
 }
 
 export function formatFreePlayClock(sec: number): string {
@@ -325,6 +312,13 @@ export interface SaleOrder {
   payoutAccount: string;
   createdAtMs: number;
   updatedAtMs: number;
+}
+
+export interface RecentApproval {
+  id: string;
+  buyerName: string;
+  edition: LicenseEdition;
+  approvedAtMs: number;
 }
 
 export interface RunSessionRecord {

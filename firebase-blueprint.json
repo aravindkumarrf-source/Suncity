@@ -188,8 +188,8 @@
       "required": ["uid", "chosenName", "gender", "fixedDisplayName", "playerCode", "lockedAt"]
     },
     "DailyFreePlay": {
-      "title": "One-Time Free Play Trial",
-      "description": "Owner-only one-time 5-minute free gameplay usage record per user account (never resets across days, devices, or browser clears).",
+      "title": "Daily Free Play Allowance",
+      "description": "Owner-only daily 15-minute free gameplay usage record per user account (resets automatically every new calendar day).",
       "type": "object",
       "properties": {
         "uid": {
@@ -208,7 +208,7 @@
         },
         "usedSec": {
           "type": "number",
-          "description": "Cumulative lifetime free gameplay seconds consumed by this account (0 to 300, strictly monotonic)."
+          "description": "Free gameplay seconds consumed by this account on dateKey (0 to 900, resets when dateKey advances)."
         },
         "updatedAt": {
           "type": "string",
@@ -492,6 +492,30 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RecentApproval": {
+      "title": "Recent Approved Player",
+      "description": "Public-safe record of an approved membership showing only the player's unique game name, plan tier, and approval timestamp (zero PII).",
+      "type": "object",
+      "properties": {
+        "buyerName": {
+          "type": "string",
+          "description": "Approved player's unique public game name (no email, UID, or UTR).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "edition": {
+          "type": "string",
+          "description": "Approved membership tier.",
+          "enum": ["trial", "full"]
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the owner approved the order."
+        }
+      },
+      "required": ["buyerName", "edition", "approvedAt"]
     }
   },
   "firestore": {
@@ -517,11 +541,15 @@
     },
     "/players/{userId}/private/freePlay": {
       "schema": { "$ref": "#/entities/DailyFreePlay" },
-      "description": "Owner-only one-time 5-minute free trial usage record preventing resets across days, devices, or cleared browser storage."
+      "description": "Owner-only daily 15-minute free play usage record (resets each new calendar day)."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/SaleOrder" },
       "description": "UPI payment request and approval ledger visible only to the buyer and store owner."
+    },
+    "/recentApprovals/{orderId}": {
+      "schema": { "$ref": "#/entities/RecentApproval" },
+      "description": "Public-read, owner-only-write list of recently approved player unique names (zero PII)."
     },
     "/sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/GameRunSession" },

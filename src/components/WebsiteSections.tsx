@@ -12,6 +12,7 @@ import {
   Map,
   Play,
   RefreshCw,
+  Search,
   Smartphone,
   Upload,
   Users,
@@ -38,6 +39,7 @@ import {
   type LicenseEdition,
   type PlayerGender,
   type PlayerProfile,
+  type RecentApproval,
   type RunSessionRecord,
   type SaleOrder,
   type StoreUpiConfig,
@@ -110,10 +112,12 @@ interface WebsiteSectionsProps {
   freePlayWindowOpen: boolean;
   freePlayOpensInText: string;
   freePlayNotice: string;
+  resetInText: string;
   hasPaidPlayAccess: boolean;
   upiConfig: StoreUpiConfig | null;
   myOrders: SaleOrder[];
   ownerOrders: SaleOrder[];
+  recentApprovals: RecentApproval[];
   ownerOrdersLoading: boolean;
   ownerActionBusyId: string | null;
   upiSaveBusy: boolean;
@@ -166,10 +170,12 @@ export function WebsiteSections({
   freePlayWindowOpen,
   freePlayOpensInText,
   freePlayNotice,
+  resetInText,
   hasPaidPlayAccess,
   upiConfig,
   myOrders,
   ownerOrders,
+  recentApprovals,
   ownerOrdersLoading,
   ownerActionBusyId,
   upiSaveBusy,
@@ -218,6 +224,7 @@ export function WebsiteSections({
   const [upiNoteInput, setUpiNoteInput] = useState(upiConfig?.note ?? '');
   const [qrImageInput, setQrImageInput] = useState<string>(upiConfig?.qrImageDataUrl ?? '');
   const [qrLocalError, setQrLocalError] = useState('');
+  const [utrSearch, setUtrSearch] = useState('');
 
   useEffect(() => {
     if (upiConfig) {
@@ -255,11 +262,31 @@ export function WebsiteSections({
   const approvedRevenueInr = ownerOrders
     .filter((o) => o.settlementStatus === 'approved')
     .reduce((sum, o) => sum + o.amountInr, 0);
+  const normalizedUtrQuery = utrSearch.trim().toUpperCase();
+  const filteredOwnerOrders = normalizedUtrQuery
+    ? ownerOrders.filter(
+        (o) =>
+          (o.utr || '').toUpperCase().includes(normalizedUtrQuery) ||
+          (o.orderCode || '').toUpperCase().includes(normalizedUtrQuery) ||
+          (o.buyerName || '').toUpperCase().includes(normalizedUtrQuery) ||
+          (o.buyerEmail || '').toUpperCase().includes(normalizedUtrQuery)
+      )
+    : ownerOrders;
   const myPendingOrder = myOrders.find((o) => o.settlementStatus === 'pending_verification') ?? null;
   const isTrialOwned = license?.edition === 'trial';
   const isTrialActive = isTrialOwned && trialRemainingSec !== null && trialRemainingSec > 0;
   const isFullOwned = license?.edition === 'full';
   const formatTrial = formatPassRemaining;
+  const formatApprovalTime = (ms: number) => {
+    if (!ms) return 'Verified';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return 'Just now';
+    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+    return new Date(ms).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  };
+  void freePlayWindowOpen;
+  void freePlayOpensInText;
 
   return (
     <div className="bg-[#0B0F14] text-[#F1F5F9]">
@@ -380,7 +407,7 @@ export function WebsiteSections({
           </div>
         </div>
 
-        {/* Eye-Catching One-Time Free Trial Section (5 Minutes per User · Open 4:00 PM – 9:00 PM) & Website Details */}
+        {/* Daily 15-Minute Free Play Section (Always Available 24/7) & Website Details */}
         <div
           id="free-play"
           className="relative rounded-xl overflow-hidden mb-10 border-2 border-[#34D399]/65 bg-gradient-to-br from-[#062C1E] via-[#0F1B1D] to-[#111520] shadow-[0_24px_56px_-18px_rgba(52,211,153,0.42)]"
@@ -391,30 +418,24 @@ export function WebsiteSections({
               <div className="space-y-2 max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-mono-num text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#052E16] bg-[#34D399] px-2.5 py-0.5 rounded">
-                    LIMITED WELCOME OFFER
+                    ALWAYS AVAILABLE
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-xs font-mono-num font-bold uppercase tracking-[0.14em] text-[#F3DF9A]">
                     <Clock className="w-3.5 h-3.5" />
-                    One Time Per User · 4:00 PM – 9:00 PM
+                    Resets Every Day · Open 24/7
                   </span>
                 </div>
                 <h3 className="font-display text-4xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
-                  Claim Your <span className="text-[#6EE7B7]">5 Minutes FREE</span> Trial!
+                  Play <span className="text-[#6EE7B7]">15 Minutes FREE</span> Every Day!
                 </h3>
                 <p className="text-sm sm:text-base text-[#E2E8F0] leading-relaxed">
-                  New to Sunline City? Sign in with Gmail and test drive the live city with <strong className="text-[#6EE7B7]">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} FREE minutes</strong> — <strong className="text-white">one-time offer per account</strong> (does not reset daily). Free trial window opens daily from <strong className="text-[#F3DF9A]">4:00 PM to 9:00 PM</strong> (local time).
+                  Sign in with Gmail and jump into the live city with <strong className="text-[#6EE7B7]">{Math.floor(FREE_PLAY_DURATION_SEC / 60)} FREE minutes every single day</strong>. No offer hours or waiting window — <strong className="text-white">available 24/7 anytime</strong>, and resets automatically tomorrow.
                 </p>
               </div>
               <div className="shrink-0 text-left md:text-right bg-[#0B0F14]/75 border border-white/12 rounded-lg px-4 py-3">
-                <div className="text-[11px] uppercase tracking-wider text-[#9AA7B8]">Trial Window</div>
-                <div
-                  className={`font-mono-num text-sm sm:text-base font-extrabold mt-0.5 ${
-                    freePlayWindowOpen ? 'text-[#34D399]' : 'text-[#F3DF9A]'
-                  }`}
-                >
-                  {freePlayWindowOpen
-                    ? 'OPEN NOW · 4 PM – 9 PM'
-                    : `OPENS IN ${freePlayOpensInText}`}
+                <div className="text-[11px] uppercase tracking-wider text-[#9AA7B8]">Daily Free Offer</div>
+                <div className="font-mono-num text-sm sm:text-base font-extrabold mt-0.5 text-[#34D399]">
+                  ALWAYS OPEN · 24/7
                 </div>
               </div>
             </div>
@@ -426,37 +447,37 @@ export function WebsiteSections({
             )}
 
             <div className="grid md:grid-cols-3 gap-4">
-              {/* Rule 1: One-Time 5 Min Limit */}
+              {/* Rule 1: Daily 15 Min Limit */}
               <div className="rounded-lg bg-[#0B0F14]/82 border border-[#34D399]/45 p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#6EE7B7]">
                   <Clock className="w-4 h-4" />
-                  1× Free Offer Per User
+                  15 Min Free Per Day
                 </div>
                 <div className="font-mono-num text-3xl font-extrabold text-white">
                   {isSignedIn && !hasPaidPlayAccess
                     ? freePlayRemainingSec > 0
                       ? `${formatFreePlayClock(freePlayRemainingSec)} left`
-                      : 'Used (0:00)'
-                    : `${Math.floor(FREE_PLAY_DURATION_SEC / 60)}:00 FREE`}
+                      : `Resets in ${resetInText}`
+                    : `${Math.floor(FREE_PLAY_DURATION_SEC / 60)}:00 / day`}
                 </div>
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">
                   {isSignedIn && hasPaidPlayAccess
                     ? 'Your active membership already includes unlimited 24/7 play.'
-                    : 'One-time 5-minute trial per Gmail account. Saved in our database across devices — no daily reset.'}
+                    : 'Every Gmail account receives 15 free minutes daily. Refills automatically at midnight.'}
                 </p>
               </div>
 
-              {/* Rule 2: Daily Hours */}
+              {/* Rule 2: Always Available */}
               <div className="rounded-lg bg-[#0B0F14]/82 border border-[#F3DF9A]/45 p-4 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-mono-num font-bold uppercase tracking-wider text-[#F3DF9A]">
                   <Play className="w-4 h-4" />
-                  Open Hours
+                  Availability
                 </div>
                 <div className="font-display text-3xl font-extrabold text-white leading-tight">
-                  4:00 PM – 9:00 PM
+                  24/7 Anytime
                 </div>
                 <p className="text-xs text-[#CBD5E1] leading-relaxed">
-                  Use your one-time 5-minute free trial during this window any day. Members play 24/7 with no clock limits.
+                  No fixed hours or offer schedule. Use your 15 daily free minutes whenever you want — morning, afternoon, or night.
                 </p>
               </div>
 
@@ -498,14 +519,12 @@ export function WebsiteSections({
             <div className="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-white/12">
               <div className="text-xs sm:text-sm text-[#CBD5E1]">
                 {!isSignedIn
-                  ? 'Sign in with Gmail to claim your one-time 5-minute FREE trial (playable 4:00 PM – 9:00 PM).'
+                  ? 'Sign in with Gmail to play 15 minutes FREE every single day — always available 24/7.'
                   : hasPaidPlayAccess
                   ? 'Paid membership active — play anytime with no time limit.'
                   : freePlayRemainingSec <= 0
-                  ? 'You have already claimed your one-time 5-minute free trial. Unlock a plan below to keep playing 24/7!'
-                  : freePlayWindowOpen
-                  ? `Ready to drive — ${formatFreePlayClock(freePlayRemainingSec)} remaining on your one-time free trial.`
-                  : `Your one-time 5-minute free trial opens at 4:00 PM (${freePlayOpensInText}). Upgrade below to play anytime!`}
+                  ? `You have used today's 15 free minutes. Next refill in ${resetInText}, or unlock a plan below for unlimited play!`
+                  : `Ready to drive — ${formatFreePlayClock(freePlayRemainingSec)} remaining in today's free play allowance.`}
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
@@ -516,7 +535,7 @@ export function WebsiteSections({
                     className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md transition-all shadow-[0_10px_28px_-8px_rgba(52,211,153,0.65)] hover:-translate-y-0.5 flex items-center gap-2 whitespace-nowrap"
                   >
                     <Lock className="w-4 h-4" />
-                    Claim 5 Min FREE (Sign in)
+                    Play 15 Min FREE Daily (Sign in)
                   </button>
                 ) : hasPaidPlayAccess ? (
                   <button
@@ -527,7 +546,7 @@ export function WebsiteSections({
                     <Play className="w-4 h-4 fill-current" />
                     Full Access · Play Online
                   </button>
-                ) : freePlayWindowOpen && freePlayRemainingSec > 0 ? (
+                ) : freePlayRemainingSec > 0 ? (
                   <button
                     type="button"
                     onClick={onStartFreePlay}
@@ -543,9 +562,7 @@ export function WebsiteSections({
                     className="px-5 py-3 bg-[#18212D] border border-white/15 text-[#9AA7B8] text-sm font-semibold rounded-md flex items-center gap-2 whitespace-nowrap cursor-not-allowed tabular-nums"
                   >
                     <Clock className="w-4 h-4" />
-                    {freePlayRemainingSec <= 0
-                      ? 'Free Trial Already Used'
-                      : `Opens at 4:00 PM (${freePlayOpensInText})`}
+                    Daily Limit Reached · Resets in {resetInText}
                   </button>
                 )}
               </div>
@@ -691,6 +708,56 @@ export function WebsiteSections({
           </div>
         </div>
         )}
+
+        {/* Public-Safe Last 5 Approved Player Unique Names List (Zero PII) */}
+        <div className="mt-6 bg-[#121821] border border-[#34D399]/25 rounded-lg p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 text-[#34D399]" />
+              <h3 className="font-display text-xl sm:text-2xl font-bold text-[#F1F5F9]">
+                Last 5 Approved Players
+              </h3>
+            </div>
+            <span className="text-xs text-[#9AA7B8]">
+              Recently verified unique player IDs
+            </span>
+          </div>
+          {recentApprovals.length === 0 ? (
+            <p className="text-xs sm:text-sm text-[#9AA7B8]">
+              Newly approved player unique names will appear here automatically right after verification.
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/8">
+              {recentApprovals.slice(0, 5).map((item, idx) => (
+                <li
+                  key={item.id}
+                  className="py-2.5 flex items-center justify-between gap-4 text-sm"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="font-mono-num text-xs font-semibold text-[#64748B] w-5 shrink-0">
+                      #{idx + 1}
+                    </span>
+                    <span className="font-mono-num font-semibold text-[#F1F5F9] truncate">
+                      {item.buyerName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span
+                      className={`text-xs font-semibold ${
+                        item.edition === 'full' ? 'text-[#F3DF9A]' : 'text-[#6EE7B7]'
+                      }`}
+                    >
+                      {item.edition === 'full' ? 'Founders' : 'Monthly'}
+                    </span>
+                    <span className="text-xs text-[#9AA7B8] tabular-nums">
+                      {formatApprovalTime(item.approvedAtMs)}
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         {/* Buyer Pending UPI Verification Banner */}
         {myPendingOrder && !isFullOwned && (
@@ -882,70 +949,115 @@ export function WebsiteSections({
                 No buyer payment proofs yet. When a customer pays ₹{GAME_TRIAL_PRICE_INR} or ₹{GAME_PRICE_INR} via UPI and submits their UTR, it will appear here for approval.
               </p>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="border-b border-white/10 text-xs text-[#9AA7B8]">
-                    <tr>
-                      <th className="py-2.5 pr-4 font-medium">Order / Plan</th>
-                      <th className="py-2.5 pr-4 font-medium">Buyer Gmail</th>
-                      <th className="py-2.5 pr-4 font-medium">UTR Ref</th>
-                      <th className="py-2.5 pr-4 font-medium text-right">Amount</th>
-                      <th className="py-2.5 font-medium text-right">Action / Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/6">
-                    {ownerOrders.map((o) => {
-                      const busy = ownerActionBusyId === o.id;
-                      return (
-                        <tr key={o.id}>
-                          <td className="py-3 pr-4">
-                            <div className="font-mono-num text-xs text-[#F1F5F9]">{o.orderCode}</div>
-                            <div className="text-[11px] text-[#9AA7B8]">
-                              {o.edition === 'trial' ? 'Monthly Plan' : 'Founders Edition'}
-                            </div>
-                          </td>
-                          <td className="py-3 pr-4 text-xs text-[#CBD5E1]">{o.buyerEmail}</td>
-                          <td className="py-3 pr-4 font-mono-num text-xs text-[#E5A93B]">
-                            {o.utr || '—'}
-                          </td>
-                          <td className="py-3 pr-4 text-right font-mono-num text-xs text-[#34D399]">
-                            ₹{o.amountInr}
-                          </td>
-                          <td className="py-3 text-right">
-                            {o.settlementStatus === 'pending_verification' ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => onApproveOrder(o)}
-                                  className="px-2.5 py-1.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] text-xs font-semibold rounded flex items-center gap-1 transition-colors disabled:opacity-50 whitespace-nowrap"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  {busy ? 'Saving...' : 'Approve'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => onRejectOrder(o)}
-                                  className="px-2 py-1.5 bg-transparent hover:bg-[#7F1D1D]/40 border border-white/15 text-[#FCA5A5] text-xs font-medium rounded flex items-center gap-1 transition-colors disabled:opacity-50"
-                                  title="Reject payment proof"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ) : o.settlementStatus === 'approved' ? (
-                              <span className="text-xs font-medium text-[#34D399]">Approved</span>
-                            ) : o.settlementStatus === 'rejected' ? (
-                              <span className="text-xs font-medium text-[#FCA5A5]">Rejected</span>
-                            ) : (
-                              <span className="text-xs text-[#9AA7B8]">Legacy demo</span>
-                            )}
-                          </td>
+              <div className="space-y-3">
+                {/* UTR Ref Search Bar */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="relative flex-1 max-w-md">
+                    <Search className="w-4 h-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={utrSearch}
+                      onChange={(e) => setUtrSearch(e.target.value)}
+                      placeholder="Search by UTR Ref, Order Code, Name, or Gmail..."
+                      className="w-full pl-9 pr-8 py-2 bg-[#0B0F14] border border-white/15 focus:border-[#E85D2A] focus:outline-none rounded-md font-mono-num text-xs text-[#F1F5F9] placeholder:text-[#64748B]"
+                    />
+                    {utrSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setUtrSearch('')}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9AA7B8] hover:text-white"
+                        aria-label="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="text-xs text-[#9AA7B8] tabular-nums shrink-0">
+                    Showing {filteredOwnerOrders.length} of {ownerOrders.length} orders
+                  </div>
+                </div>
+
+                {filteredOwnerOrders.length === 0 ? (
+                  <div className="py-6 text-center text-sm text-[#9AA7B8] border border-white/8 rounded-md bg-[#0B0F14]/40">
+                    No submissions match <span className="font-mono-num text-[#F1F5F9]">{utrSearch.trim()}</span>.{' '}
+                    <button
+                      type="button"
+                      onClick={() => setUtrSearch('')}
+                      className="text-[#E5A93B] hover:underline ml-1"
+                    >
+                      Clear search
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="border-b border-white/10 text-xs text-[#9AA7B8]">
+                        <tr>
+                          <th className="py-2.5 pr-4 font-medium">Order / Plan</th>
+                          <th className="py-2.5 pr-4 font-medium">Player / Buyer Gmail</th>
+                          <th className="py-2.5 pr-4 font-medium">UTR Ref</th>
+                          <th className="py-2.5 pr-4 font-medium text-right">Amount</th>
+                          <th className="py-2.5 font-medium text-right">Action / Status</th>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      </thead>
+                      <tbody className="divide-y divide-white/6">
+                        {filteredOwnerOrders.map((o) => {
+                          const busy = ownerActionBusyId === o.id;
+                          return (
+                            <tr key={o.id}>
+                              <td className="py-3 pr-4">
+                                <div className="font-mono-num text-xs text-[#F1F5F9]">{o.orderCode}</div>
+                                <div className="text-[11px] text-[#9AA7B8]">
+                                  {o.edition === 'trial' ? 'Monthly Plan' : 'Founders Edition'}
+                                </div>
+                              </td>
+                              <td className="py-3 pr-4">
+                                <div className="font-mono-num text-xs text-[#F1F5F9]">{o.buyerName}</div>
+                                <div className="text-[11px] text-[#9AA7B8]">{o.buyerEmail}</div>
+                              </td>
+                              <td className="py-3 pr-4 font-mono-num text-xs text-[#E5A93B]">
+                                {o.utr || '—'}
+                              </td>
+                              <td className="py-3 pr-4 text-right font-mono-num text-xs text-[#34D399]">
+                                ₹{o.amountInr}
+                              </td>
+                              <td className="py-3 text-right">
+                                {o.settlementStatus === 'pending_verification' ? (
+                                  <div className="inline-flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => onApproveOrder(o)}
+                                      className="px-2.5 py-1.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] text-xs font-semibold rounded flex items-center gap-1 transition-colors disabled:opacity-50 whitespace-nowrap"
+                                    >
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      {busy ? 'Saving...' : 'Approve'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busy}
+                                      onClick={() => onRejectOrder(o)}
+                                      className="px-2 py-1.5 bg-transparent hover:bg-[#7F1D1D]/40 border border-white/15 text-[#FCA5A5] text-xs font-medium rounded flex items-center gap-1 transition-colors disabled:opacity-50"
+                                      title="Reject payment proof"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                ) : o.settlementStatus === 'approved' ? (
+                                  <span className="text-xs font-medium text-[#34D399]">Approved</span>
+                                ) : o.settlementStatus === 'rejected' ? (
+                                  <span className="text-xs font-medium text-[#FCA5A5]">Rejected</span>
+                                ) : (
+                                  <span className="text-xs text-[#9AA7B8]">Legacy demo</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
               </div>
             )}
           </div>
