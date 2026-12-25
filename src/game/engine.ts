@@ -1605,7 +1605,7 @@ export class SunlineEngine {
           const dPlayer = Math.hypot(bot.x - this.playerX, bot.y - this.playerY);
           const dReach = Math.hypot(bot.x - reachX, bot.y - reachY);
           if (dPlayer < 56 || dReach < 44) {
-            bot.health -= 28;
+            bot.health -= 12;
             bot.hitFlash = 0.18;
             bot.hostile = true;
             bot.hostileTimer = 25;
@@ -1615,7 +1615,7 @@ export class SunlineEngine {
             bot.x = pushed.x;
             bot.y = pushed.y;
             this.spawnSparks(bot.x, bot.y, 7, '#FDE047');
-            this.spawnPopup(bot.x, bot.y - 26, '-28', '#FDE047');
+            this.spawnPopup(bot.x, bot.y - 26, '-12', '#FDE047');
             this.shake = Math.max(this.shake, 3.6);
             landed = true;
             if (bot.health <= 0) {
@@ -1770,12 +1770,12 @@ export class SunlineEngine {
           for (const bot of this.bots) {
             if (bot.respawnTimer > 0) continue;
             if (Math.hypot(b.x - bot.x, b.y - bot.y) < 18) {
-              bot.health -= 24;
+              bot.health -= 5;
               bot.hitFlash = 0.16;
               bot.hostile = true;
               bot.hostileTimer = 25;
               this.spawnSparks(b.x, b.y, 7, '#F97316');
-              this.spawnPopup(bot.x, bot.y - 26, '-24', '#FDBA74');
+              this.spawnPopup(bot.x, bot.y - 26, '-5', '#FDBA74');
               if (bot.health <= 0) {
                 this.defeatBot(bot);
               }
@@ -1815,18 +1815,18 @@ export class SunlineEngine {
               at: this.timeSec,
             };
             this.damagePlayer(
-              this.currentVehicle ? 8 : 14,
+              this.currentVehicle ? 3 : 5,
               `Taken down by ${b.shooterName}`,
               true
             );
           } else if (b.botName) {
             this.damagePlayer(
-              this.currentVehicle ? 5 : 8,
+              this.currentVehicle ? 3 : 5,
               `Defeated by ${b.botName}`,
               false
             );
           } else {
-            this.damagePlayer(this.currentVehicle ? 4 : 7, 'Cornered by SCPD', false);
+            this.damagePlayer(this.currentVehicle ? 2 : 4, 'Cornered by SCPD', false);
           }
           this.spawnSparks(b.x, b.y, 5, '#EF4444');
           this.bullets.splice(i, 1);
@@ -2373,7 +2373,7 @@ export class SunlineEngine {
           this.audio.playCrash(0.22);
           this.spawnSparks(this.playerX, this.playerY, 4, '#EF4444');
           this.damagePlayer(
-            this.currentVehicle ? 4 : 7,
+            this.currentVehicle ? 2 : 4,
             `Defeated by ${bot.name}`,
             false
           );

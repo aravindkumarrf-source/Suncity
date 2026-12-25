@@ -9,9 +9,9 @@ export const PLAYER_CODE_PATTERN = /^[A-Z0-9\-]+$/;
 export const OWNER_FIXED_DISPLAY_NAME = 'AK M 03';
 export const OWNER_FIXED_PLAYER_CODE = 'M-03';
 export const OWNER_FIXED_GENDER: PlayerGender = 'male';
-export const PLAYER_MAX_HEALTH = 180;
-export const PLAYER_START_ARMOR = 75;
-export const BOT_MAX_HEALTH = 220;
+export const PLAYER_MAX_HEALTH = 250;
+export const PLAYER_START_ARMOR = 100;
+export const BOT_MAX_HEALTH = 400;
 export const GUARD_MODE_DURATION_SEC = 600; // 10 minutes active
 export const GUARD_MODE_COOLDOWN_SEC = 600; // 10 minutes cooldown after deactivation/expiry
 
