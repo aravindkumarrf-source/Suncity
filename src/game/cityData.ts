@@ -171,6 +171,24 @@ export const DROPOFF_POINTS: ZonePoint[] = [
   { id: 'south-park', name: 'South Avenue Meet', x: 1020, y: 2200, kind: 'dropoff' },
 ];
 
+export interface TollGateDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  axis: 'horizontal' | 'vertical';
+  fee: number;
+}
+
+export const TOLL_GATES: TollGateDef[] = [
+  { id: 'toll-harbor-bridge', name: 'Harbor Bridge Toll', x: 2440, y: 760, axis: 'horizontal', fee: 250 },
+  { id: 'toll-central-ave', name: 'Central Ave Toll', x: 720, y: 1280, axis: 'horizontal', fee: 150 },
+  { id: 'toll-east-docks', name: 'East Docks Toll', x: 2440, y: 1800, axis: 'horizontal', fee: 200 },
+  { id: 'toll-north-express', name: 'North Express Toll', x: 1300, y: 240, axis: 'horizontal', fee: 200 },
+  { id: 'toll-downtown-pkwy', name: 'Downtown Pkwy Toll', x: 1580, y: 500, axis: 'vertical', fee: 180 },
+  { id: 'toll-south-park', name: 'South Park Toll', x: 1020, y: 1540, axis: 'vertical', fee: 150 },
+];
+
 export function isPointInWater(x: number, y: number, radius = 0): boolean {
   // Wooden pier is walkable/drivable over the ocean
   if (

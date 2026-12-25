@@ -6,6 +6,7 @@ import {
   ROAD_WIDTH,
   ROAD_X,
   ROAD_Y,
+  TOLL_GATES,
   TREES,
   WATER_ZONES,
   WORLD_HEIGHT,
@@ -339,6 +340,7 @@ export class SunlineEngine {
   private bullets: Bullet[] = [];
   private particles: Particle[] = [];
   private skids: SkidMark[] = [];
+  private tollStates = new Map<string, { cooldown: number; status: 'idle' | 'paid' | 'alert'; statusTimer: number }>();
 
   // Real-time WebSocket Multiplayer
   private ws: WebSocket | null = null;
@@ -707,6 +709,7 @@ export class SunlineEngine {
     this.playerPunchAnim = 0;
     this.policeStopCooldown = 0;
     this.playerOnFootSpeed = 0;
+    this.tollStates.clear();
     this.emitAlert('Back on the strip — fresh ride ready.');
     this.pushHud();
   }
@@ -1638,6 +1641,7 @@ export class SunlineEngine {
 
     // Check Heist Objectives
     this.updateObjectives(dt);
+    this.updateTollGates(dt);
 
     // Update Bullets
     for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -2463,6 +2467,86 @@ export class SunlineEngine {
     }
   }
 
+  private getTollState(gateId: string) {
+    let st = this.tollStates.get(gateId);
+    if (!st) {
+      st = { cooldown: 0, status: 'idle', statusTimer: 0 };
+      this.tollStates.set(gateId, st);
+    }
+    return st;
+  }
+
+  private updateTollGates(dt: number) {
+    for (const gate of TOLL_GATES) {
+      const st = this.getTollState(gate.id);
+      if (st.cooldown > 0) st.cooldown = Math.max(0, st.cooldown - dt);
+      if (st.statusTimer > 0) {
+        st.statusTimer = Math.max(0, st.statusTimer - dt);
+        if (st.statusTimer <= 0) st.status = 'idle';
+      }
+
+      if (this.phase !== 'PLAYING' || !this.currentVehicle || st.cooldown > 0) continue;
+
+      const vx = this.currentVehicle.x;
+      const vy = this.currentVehicle.y;
+      const halfAlong = 34;
+      const halfAcross = ROAD_WIDTH * 0.54;
+      const inside =
+        gate.axis === 'horizontal'
+          ? Math.abs(vx - gate.x) < halfAlong && Math.abs(vy - gate.y) < halfAcross
+          : Math.abs(vx - gate.x) < halfAcross && Math.abs(vy - gate.y) < halfAlong;
+
+      if (!inside) continue;
+
+      st.cooldown = 5.5;
+      if (this.cash >= gate.fee) {
+        this.cash -= gate.fee;
+        st.status = 'paid';
+        st.statusTimer = 3.2;
+        this.audio.playCash();
+        this.spawnPopup(gate.x, gate.y - 34, `TOLL -$${gate.fee}`, '#34D399');
+        this.emitAlert(`Auto-paid $${gate.fee} at ${gate.name}.`);
+        this.callbacks.onProgressSave({
+          cash: this.cash,
+          score: this.score,
+          respect: this.respect,
+          heistsCompleted: this.heistsCompleted,
+          escapesCompleted: this.escapesCompleted,
+        });
+      } else {
+        // No money for toll: police stop the vehicle, arrest the player, and deduct 1 daily takedown
+        this.currentVehicle.vx = 0;
+        this.currentVehicle.vy = 0;
+        st.status = 'alert';
+        st.statusTimer = 4.2;
+        this.addWanted(Math.max(2, this.wanted));
+        this.shake = Math.max(this.shake, 7);
+        this.audio.playCrash(0.65);
+        this.spawnPopup(gate.x, gate.y - 36, 'NO MONEY! POLICE!', '#EF4444');
+        this.sendWs({
+          type: 'event:announce',
+          text: `${this.playerName} couldn't pay $${gate.fee} at ${gate.name} — arrested by police!`,
+        });
+        this.phase = 'BUSTED';
+        this.bustedByPlayer = false;
+        this.bustedReason = `Arrested at ${gate.name} (Unpaid $${gate.fee} toll · -1 takedown)`;
+        this.lastPvpAttacker = null;
+        this.callbacks.onPvpTakedown?.('Toll Police');
+        this.callbacks.onRunEnded({
+          cashEarned: Math.round(this.sessionCash),
+          scoreEarned: Math.round(this.sessionScore),
+          heistsDone: this.sessionHeists,
+          maxWanted: this.sessionMaxWanted,
+          durationSec: Math.max(1, Math.round(this.timeSec - this.sessionStartSec)),
+          vehicle: this.currentVehicle.type,
+          controlUsed: this.lastActiveControl,
+        });
+        this.pushHud();
+        return;
+      }
+    }
+  }
+
   private damagePlayer(amount: number, reason: string, fromPvp = false) {
     if (this.phase !== 'PLAYING') return;
     if (this.playerArmor > 0) {
@@ -2708,6 +2792,9 @@ export class SunlineEngine {
         }
       }
     }
+
+    // Toll gate asphalt hazard markings
+    this.renderTollGateMarkings(ctx);
 
     // Tire skid marks
     ctx.strokeStyle = 'rgba(12, 14, 18, 0.55)';
@@ -3045,6 +3132,9 @@ export class SunlineEngine {
       ctx.lineTo(b.x - b.vx * 0.025, b.y - b.vy * 0.025);
       ctx.stroke();
     }
+
+    // Toll gate overhead canopies, side booths & animated barrier arms (above vehicles)
+    this.renderTollGates(ctx);
 
     // Buildings (drawn above ground with crisp directional drop shadows & rooftop detail)
     for (const b of BUILDINGS) {
@@ -3439,6 +3529,121 @@ export class SunlineEngine {
     ctx.restore();
   }
 
+  private renderTollGateMarkings(ctx: CanvasRenderingContext2D) {
+    const span = ROAD_WIDTH + 6;
+    for (const gate of TOLL_GATES) {
+      ctx.save();
+      ctx.translate(gate.x, gate.y);
+      if (gate.axis === 'vertical') ctx.rotate(Math.PI / 2);
+
+      // Amber stop bar stripes on asphalt
+      ctx.fillStyle = 'rgba(229, 169, 59, 0.28)';
+      ctx.fillRect(-26, -span / 2, 52, span);
+
+      ctx.strokeStyle = 'rgba(245, 158, 11, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-26, -span / 2);
+      ctx.lineTo(-26, span / 2);
+      ctx.moveTo(26, -span / 2);
+      ctx.lineTo(26, span / 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+      for (let y = -span / 2 + 6; y < span / 2 - 8; y += 18) {
+        ctx.fillRect(-5, y, 10, 10);
+      }
+
+      ctx.restore();
+    }
+  }
+
+  private renderTollGates(ctx: CanvasRenderingContext2D) {
+    const span = ROAD_WIDTH + 22;
+    const half = span / 2;
+    for (const gate of TOLL_GATES) {
+      const st = this.getTollState(gate.id);
+      const isPaid = st.status === 'paid';
+      const isAlert = st.status === 'alert';
+      const accent = isAlert ? '#EF4444' : isPaid ? '#34D399' : '#E5A93B';
+      const flashAlpha = isAlert ? 0.55 + 0.45 * Math.sin(this.timeSec * 18) : 1;
+
+      ctx.save();
+      ctx.translate(gate.x, gate.y);
+      if (gate.axis === 'vertical') ctx.rotate(Math.PI / 2);
+
+      // Barrier arms (swing out of lane when paid)
+      const armOffset = isPaid ? 22 : 0;
+      ctx.fillStyle = isAlert ? '#EF4444' : isPaid ? '#34D399' : '#F8FAFC';
+      ctx.fillRect(-2, -half + 10, 4, (half - 14) - armOffset);
+      ctx.fillRect(-2, 4 + armOffset, 4, (half - 14) - armOffset);
+      if (!isPaid && !isAlert) {
+        ctx.fillStyle = '#EF4444';
+        for (let sy = -half + 14; sy < -8; sy += 16) ctx.fillRect(-2, sy, 4, 7);
+        for (let sy = 8; sy < half - 14; sy += 16) ctx.fillRect(-2, sy, 4, 7);
+      }
+
+      // Canopy shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillRect(-10, -half - 10, 26, span + 20);
+
+      // Side toll booths (on both road shoulders, clear of lane)
+      for (const sideY of [-half - 10, half - 8]) {
+        ctx.fillStyle = '#1E293B';
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(-18, sideY, 36, 18, 4);
+        ctx.fill();
+        ctx.stroke();
+
+        // Status beacon light on booth
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = flashAlpha;
+        ctx.beginPath();
+        ctx.arc(0, sideY + 9, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      }
+
+      // Overhead gantry beam
+      ctx.fillStyle = '#111827';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(-11, -half - 2, 22, span + 4, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Subtle glowing center lane indicator strip
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = isPaid ? 0.9 : 0.72 * flashAlpha;
+      ctx.fillRect(-2.5, -half + 12, 5, span - 24);
+      ctx.globalAlpha = 1;
+
+      ctx.restore();
+
+      // Readable un-rotated price / status label above gate
+      ctx.save();
+      const label = isAlert ? 'NO MONEY! POLICE' : isPaid ? 'PAID ✓' : `TOLL $${gate.fee}`;
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(label).width;
+      const ly = gate.axis === 'horizontal' ? gate.y - half - 22 : gate.y - 44;
+      ctx.fillStyle = 'rgba(11, 15, 20, 0.88)';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(gate.x - tw / 2 - 7, ly - 9, tw + 14, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isAlert ? '#FCA5A5' : isPaid ? '#6EE7B7' : '#F3DF9A';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, gate.x, ly);
+      ctx.restore();
+    }
+  }
+
   private renderMinimap() {
     if (!this.minimapCanvas || !this.minimapCtx) return;
     const mctx = this.minimapCtx;
@@ -3486,6 +3691,17 @@ export class SunlineEngine {
     mctx.fillStyle = '#11161D';
     for (const b of BUILDINGS) {
       mctx.fillRect(b.x * scaleX, b.y * scaleY, b.w * scaleX, b.h * scaleY);
+    }
+
+    // Toll gate markers
+    for (const gate of TOLL_GATES) {
+      const st = this.getTollState(gate.id);
+      mctx.fillStyle = st.status === 'alert' ? '#EF4444' : st.status === 'paid' ? '#34D399' : '#E5A93B';
+      if (gate.axis === 'horizontal') {
+        mctx.fillRect(gate.x * scaleX - 1.5, gate.y * scaleY - 5, 3, 10);
+      } else {
+        mctx.fillRect(gate.x * scaleX - 5, gate.y * scaleY - 1.5, 10, 3);
+      }
     }
 
     // Objective blip
