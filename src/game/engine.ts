@@ -87,6 +87,12 @@ interface BotPlayerEntity {
   punchAnim: number;
   punchAngle: number;
   gender: PlayerGender;
+  strafeDir: 1 | -1;
+  strafeTimer: number;
+  burstLeft: number;
+  retreatTimer: number;
+  hasRetreated: boolean;
+  pushCloseTimer: number;
 }
 
 interface PoliceOfficerEntity {
@@ -955,6 +961,12 @@ export class SunlineEngine {
         punchAnim: 0,
         punchAngle: 0,
         gender: b.gender,
+        strafeDir: idx % 2 === 0 ? 1 : -1,
+        strafeTimer: 1.2 + (idx % 4) * 0.35,
+        burstLeft: 2,
+        retreatTimer: 0,
+        hasRetreated: false,
+        pushCloseTimer: 0,
       });
     });
 
@@ -2228,6 +2240,12 @@ export class SunlineEngine {
           bot.health = bot.maxHealth;
           bot.hostile = false;
           bot.hostileTimer = 0;
+          bot.retreatTimer = 0;
+          bot.hasRetreated = false;
+          bot.burstLeft = 2 + Math.floor(Math.random() * 2);
+          bot.strafeDir = Math.random() < 0.5 ? 1 : -1;
+          bot.strafeTimer = 1.1 + Math.random() * 1.2;
+          bot.pushCloseTimer = 0;
           const rx = ROAD_X[Math.floor(Math.random() * ROAD_X.length)];
           const ry = ROAD_Y[Math.floor(Math.random() * ROAD_Y.length)];
           const safe = resolveCircleBuildingCollisions(rx + (Math.random() < 0.5 ? 74 : -74), ry + (Math.random() < 0.5 ? 74 : -74), 13);
@@ -2241,30 +2259,117 @@ export class SunlineEngine {
         bot.hostileTimer -= dt;
         if (bot.hostileTimer <= 0) {
           bot.hostile = false;
+          bot.retreatTimer = 0;
+          bot.hasRetreated = false;
           continue;
         }
 
         const dx = this.playerX - bot.x;
         const dy = this.playerY - bot.y;
-        const dist = Math.hypot(dx, dy);
+        const dist = Math.hypot(dx, dy) || 1;
+        const toPlayerX = dx / dist;
+        const toPlayerY = dy / dist;
         bot.angle = Math.atan2(dy, dx);
 
-        // Chase player (close in for punch or strafe-distance while shooting)
-        const desiredDist = this.currentVehicle ? 140 : 42;
-        if (dist > desiredDist) {
-          const chaseSpd = dist > 160 ? 148 : 112;
-          bot.x += Math.cos(bot.angle) * chaseSpd * dt;
-          bot.y += Math.sin(bot.angle) * chaseSpd * dt;
-          const col = resolveCircleBuildingCollisions(bot.x, bot.y, 13);
-          bot.x = col.x;
-          bot.y = col.y;
+        // Update strafe weave direction switching like a real player dodging shots
+        bot.strafeTimer -= dt;
+        if (bot.strafeTimer <= 0) {
+          bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
+          bot.strafeTimer = 1.0 + Math.random() * 1.4;
+          // Occasionally decide to dart in for a quick melee flank when on foot
+          if (!this.currentVehicle && dist < 170 && Math.random() < 0.28) {
+            bot.pushCloseTimer = 0.8 + Math.random() * 0.5;
+          }
+        }
+        if (bot.pushCloseTimer > 0) bot.pushCloseTimer -= dt;
+
+        // Trigger one tactical retreat/flank maneuver when dropped below 35% health
+        if (!bot.hasRetreated && bot.health < bot.maxHealth * 0.35) {
+          bot.hasRetreated = true;
+          bot.retreatTimer = 2.1 + Math.random() * 0.8;
+          bot.strafeDir = Math.random() < 0.5 ? 1 : -1;
+        }
+        if (bot.retreatTimer > 0) {
+          bot.retreatTimer -= dt;
+          if (dist > 210 && bot.health < bot.maxHealth) {
+            bot.health = Math.min(bot.maxHealth, bot.health + dt * 6);
+          }
+        }
+
+        // Dynamic radial + perpendicular strafe movement (never frozen in one spot)
+        let radial = 0;
+        let strafeWeight = 0.92;
+        let moveSpd = 132;
+
+        if (bot.retreatTimer > 0) {
+          // Sprint diagonally back & sideways to flank/break line of fire
+          radial = -0.82;
+          strafeWeight = 0.78;
+          moveSpd = 162;
+        } else if (this.currentVehicle) {
+          // Keep safe flanking distance around vehicles and circle sideways
+          if (dist > 245) {
+            radial = 0.95;
+            strafeWeight = 0.32;
+            moveSpd = 152;
+          } else if (dist < 155) {
+            radial = -0.85;
+            strafeWeight = 0.75;
+            moveSpd = 148;
+          } else {
+            radial = 0;
+            strafeWeight = 1.0;
+            moveSpd = 136;
+          }
+        } else if (bot.pushCloseTimer > 0 && dist > 40) {
+          // Quick melee rush weaving slightly left/right
+          radial = 0.95;
+          strafeWeight = 0.4;
+          moveSpd = 154;
+        } else if (dist > 205) {
+          // Close gap smoothly while dodging diagonally
+          radial = 0.95;
+          strafeWeight = 0.38;
+          moveSpd = 150;
+        } else if (dist < 95) {
+          // Step back & circle if player rushes too close during a gunfight
+          radial = -0.7;
+          strafeWeight = 0.85;
+          moveSpd = 138;
+        } else {
+          // Ideal duel range: lively side-to-side strafing
+          radial = Math.sin(this.timeSec * 1.9 + bot.strafeTimer) * 0.18;
+          strafeWeight = 1.0;
+          moveSpd = 130;
+        }
+
+        const perpX = -toPlayerY * bot.strafeDir;
+        const perpY = toPlayerX * bot.strafeDir;
+        let mx = toPlayerX * radial + perpX * strafeWeight;
+        let my = toPlayerY * radial + perpY * strafeWeight;
+        const mlen = Math.hypot(mx, my) || 1;
+        mx /= mlen;
+        my /= mlen;
+
+        bot.x += mx * moveSpd * dt;
+        bot.y += my * moveSpd * dt;
+        const col = resolveCircleBuildingCollisions(bot.x, bot.y, 13);
+        bot.x = col.x;
+        bot.y = col.y;
+        if (col.collided) {
+          // Bounce strafe direction off building walls so bots slide around corners cleanly
+          bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
+          bot.strafeTimer = 0.8 + Math.random() * 0.8;
         }
 
         // Retaliate with hand fighting up close
         if (dist < 56 && bot.punchCooldown <= 0) {
-          bot.punchCooldown = 0.85;
+          bot.punchCooldown = 0.72 + Math.random() * 0.22;
           bot.punchAnim = 0.22;
           bot.punchAngle = bot.angle;
+          // Hop back out slightly after swinging so it feels active
+          bot.pushCloseTimer = 0;
+          bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
           this.audio.playCrash(0.22);
           this.spawnSparks(this.playerX, this.playerY, 4, '#EF4444');
           this.damagePlayer(
@@ -2272,10 +2377,18 @@ export class SunlineEngine {
             `Defeated by ${bot.name}`,
             false
           );
-        } else if (dist >= 56 && dist < 360 && bot.fireCooldown <= 0) {
-          // Retaliate with firearm at medium range
-          bot.fireCooldown = 0.95;
-          const shotA = bot.angle + (Math.random() - 0.5) * 0.14;
+        } else if (dist >= 56 && dist < 390 && bot.fireCooldown <= 0) {
+          // Human-like 2–3 shot bursts with slight movement aim spread and natural reload pauses
+          if (bot.burstLeft <= 0) {
+            bot.burstLeft = 2 + Math.floor(Math.random() * 2);
+          }
+          bot.burstLeft -= 1;
+          bot.fireCooldown =
+            bot.burstLeft > 0
+              ? 0.17 + Math.random() * 0.08
+              : 0.9 + Math.random() * 0.55;
+          const spread = bot.retreatTimer > 0 ? 0.24 : 0.18;
+          const shotA = bot.angle + (Math.random() - 0.5) * spread;
           const bx = bot.x + Math.cos(shotA) * 18;
           const by = bot.y + Math.sin(shotA) * 18;
           this.bullets.push({
