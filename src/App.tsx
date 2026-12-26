@@ -105,7 +105,7 @@ const INITIAL_HUD: GameHudSnapshot = {
   objectiveDistance: 120,
   districtName: 'Oceanfront Strip',
   heistsCompleted: 0,
-  onlineCount: 15,
+  onlineCount: 1,
   botCount: 14,
   wsConnected: false,
   activeControl: 'keyboard',
@@ -1402,7 +1402,7 @@ function MainApp() {
                   </span>
                   <span aria-hidden="true" className="text-white/30">·</span>
                   <span className="text-xs sm:text-sm font-semibold text-[#34D399] tabular-nums">
-                    {hud.onlineCount} online now{hud.botCount > 0 ? ` (incl. ${hud.botCount} bots)` : ''}
+                    {hud.onlineCount} {hud.onlineCount === 1 ? 'player' : 'players'} online
                   </span>
                   <span aria-hidden="true" className="text-white/30 hidden sm:inline">·</span>
                   <span className="text-xs sm:text-sm font-medium text-[#CBD5E1] hidden sm:inline">

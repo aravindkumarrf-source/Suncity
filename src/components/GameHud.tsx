@@ -150,8 +150,7 @@ export function GameHud({
 
           <div className="text-xs text-[#D1DAE5] px-1 flex flex-wrap items-center gap-2 drop-shadow">
             <span className="tabular-nums">
-              {hud.onlineCount} online
-              {hud.botCount > 0 ? ` (${hud.botCount} bots)` : ''}
+              {hud.onlineCount} {hud.onlineCount === 1 ? 'player' : 'players'} online
             </span>
             <span aria-hidden="true">·</span>
             <span className="capitalize">{hud.activeControl}</span>

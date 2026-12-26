@@ -924,20 +924,20 @@ export class SunlineEngine {
       axis: 'x' | 'y';
       dir: 1 | -1;
     }[] = [
-      { name: 'ARJUN [BOT]', gender: 'male', x: 1180, y: 1250, shirt: '#9333EA', axis: 'x', dir: 1 },
-      { name: 'NOVA [BOT]', gender: 'female', x: 920, y: 1220, shirt: '#EC4899', axis: 'x', dir: -1 },
-      { name: 'KAI [BOT]', gender: 'male', x: 1560, y: 1240, shirt: '#0EA5E9', axis: 'y', dir: 1 },
-      { name: 'PRIYA [BOT]', gender: 'female', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
-      { name: 'RAX [BOT]', gender: 'male', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
-      { name: 'MAYA [BOT]', gender: 'female', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
-      { name: 'JAX [BOT]', gender: 'male', x: 1340, y: 1250, shirt: '#A855F7', axis: 'x', dir: -1 },
-      { name: 'MIA [BOT]', gender: 'female', x: 740, y: 760, shirt: '#F43F5E', axis: 'x', dir: 1 },
-      { name: 'REX [BOT]', gender: 'male', x: 1680, y: 740, shirt: '#22D3EE', axis: 'x', dir: -1 },
-      { name: 'ZOE [BOT]', gender: 'female', x: 1280, y: 1740, shirt: '#EAB308', axis: 'x', dir: 1 },
-      { name: 'LEO [BOT]', gender: 'male', x: 2380, y: 1240, shirt: '#FB7185', axis: 'y', dir: 1 },
-      { name: 'SARA [BOT]', gender: 'female', x: 480, y: 1760, shirt: '#2DD4BF', axis: 'y', dir: -1 },
-      { name: 'NYX [BOT]', gender: 'female', x: 1920, y: 1780, shirt: '#818CF8', axis: 'x', dir: -1 },
-      { name: 'VEX [BOT]', gender: 'male', x: 2540, y: 820, shirt: '#FB923C', axis: 'y', dir: 1 },
+      { name: 'ARJUN', gender: 'male', x: 1180, y: 1250, shirt: '#9333EA', axis: 'x', dir: 1 },
+      { name: 'NOVA', gender: 'female', x: 920, y: 1220, shirt: '#EC4899', axis: 'x', dir: -1 },
+      { name: 'KAI', gender: 'male', x: 1560, y: 1240, shirt: '#0EA5E9', axis: 'y', dir: 1 },
+      { name: 'PRIYA', gender: 'female', x: 1020, y: 840, shirt: '#14B8A6', axis: 'x', dir: 1 },
+      { name: 'RAX', gender: 'male', x: 2060, y: 1240, shirt: '#F97316', axis: 'y', dir: -1 },
+      { name: 'MAYA', gender: 'female', x: 560, y: 1320, shirt: '#84CC16', axis: 'x', dir: 1 },
+      { name: 'JAX', gender: 'male', x: 1340, y: 1250, shirt: '#A855F7', axis: 'x', dir: -1 },
+      { name: 'MIA', gender: 'female', x: 740, y: 760, shirt: '#F43F5E', axis: 'x', dir: 1 },
+      { name: 'REX', gender: 'male', x: 1680, y: 740, shirt: '#22D3EE', axis: 'x', dir: -1 },
+      { name: 'ZOE', gender: 'female', x: 1280, y: 1740, shirt: '#EAB308', axis: 'x', dir: 1 },
+      { name: 'LEO', gender: 'male', x: 2380, y: 1240, shirt: '#FB7185', axis: 'y', dir: 1 },
+      { name: 'SARA', gender: 'female', x: 480, y: 1760, shirt: '#2DD4BF', axis: 'y', dir: -1 },
+      { name: 'NYX', gender: 'female', x: 1920, y: 1780, shirt: '#818CF8', axis: 'x', dir: -1 },
+      { name: 'VEX', gender: 'male', x: 2540, y: 820, shirt: '#FB923C', axis: 'y', dir: 1 },
     ];
     botRoster.forEach((b, idx) => {
       const safe = resolveCircleBuildingCollisions(b.x, b.y, 13);
@@ -2802,7 +2802,7 @@ export class SunlineEngine {
       objectiveDistance: objDist,
       districtName: getDistrictName(this.playerX, this.playerY),
       heistsCompleted: this.heistsCompleted,
-      onlineCount: this.remotePlayers.size + 1 + this.bots.filter((b) => b.respawnTimer <= 0).length,
+      onlineCount: this.remotePlayers.size + 1,
       botCount: this.bots.filter((b) => b.respawnTimer <= 0).length,
       wsConnected: this.wsConnected,
       activeControl: this.lastActiveControl,
@@ -3082,7 +3082,7 @@ export class SunlineEngine {
       );
     }
 
-    // AI Rival Bot Players (clearly labeled [BOT])
+    // AI Street Rival characters (clean nameplates, no [BOT] clutter)
     for (const bot of this.bots) {
       if (bot.respawnTimer > 0) continue;
 
@@ -3111,7 +3111,7 @@ export class SunlineEngine {
         this.drawPunchArc(ctx, bot.x, bot.y, bot.punchAngle, bot.punchAnim / 0.22, '#F87171');
       }
 
-      // Floating [BOT] nameplate + HP bar (kept upright regardless of camera rotation)
+      // Floating nameplate + HP bar (kept upright regardless of camera rotation)
       ctx.save();
       ctx.translate(bot.x, bot.y);
       if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);

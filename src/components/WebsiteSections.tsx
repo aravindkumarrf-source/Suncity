@@ -1568,7 +1568,7 @@ export function WebsiteSections({
             </div>
             <div className="p-6 space-y-2">
               <div className="text-xs text-[#9AA7B8]">
-                1–5 Star Heat · Real-Time Multiplayer · {onlineCount} Active{botCount > 0 ? ` (${botCount} bots)` : ''}
+                1–5 Star Heat · Real-Time Multiplayer · {onlineCount + botCount} Active in City
               </div>
               <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">Vault Runs &amp; Evades</h3>
               <p className="text-sm text-[#9AA7B8] leading-relaxed">
