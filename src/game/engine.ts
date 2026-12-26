@@ -2342,10 +2342,10 @@ export class SunlineEngine {
         bot.strafeTimer -= dt;
         if (bot.strafeTimer <= 0) {
           bot.strafeDir = bot.strafeDir === 1 ? -1 : 1;
-          bot.strafeTimer = 1.0 + Math.random() * 1.4;
-          // Occasionally decide to dart in for a quick melee flank when on foot
-          if (!this.currentVehicle && dist < 170 && Math.random() < 0.28) {
-            bot.pushCloseTimer = 0.8 + Math.random() * 0.5;
+          bot.strafeTimer = 1.8 + Math.random() * 1.6;
+          // Occasionally decide to close in for a melee flank when on foot
+          if (!this.currentVehicle && dist < 170 && Math.random() < 0.14) {
+            bot.pushCloseTimer = 0.75 + Math.random() * 0.45;
           }
         }
         if (bot.pushCloseTimer > 0) bot.pushCloseTimer -= dt;
@@ -2360,51 +2360,51 @@ export class SunlineEngine {
           bot.retreatTimer -= dt;
         }
 
-        // Dynamic radial + perpendicular strafe movement (never frozen in one spot)
+        // Dynamic radial + perpendicular strafe movement (calm, readable player-like pace)
         let radial = 0;
-        let strafeWeight = 0.92;
-        let moveSpd = 132;
+        let strafeWeight = 0.9;
+        let moveSpd = 94;
 
         if (bot.retreatTimer > 0) {
-          // Sprint diagonally back & sideways to flank/break line of fire
+          // Jog diagonally back & sideways to flank/break line of fire
           radial = -0.82;
-          strafeWeight = 0.78;
-          moveSpd = 162;
+          strafeWeight = 0.75;
+          moveSpd = 118;
         } else if (this.currentVehicle) {
           // Keep safe flanking distance around vehicles and circle sideways
           if (dist > 245) {
             radial = 0.95;
             strafeWeight = 0.32;
-            moveSpd = 152;
+            moveSpd = 108;
           } else if (dist < 155) {
             radial = -0.85;
             strafeWeight = 0.75;
-            moveSpd = 148;
+            moveSpd = 104;
           } else {
             radial = 0;
             strafeWeight = 1.0;
-            moveSpd = 136;
+            moveSpd = 96;
           }
         } else if (bot.pushCloseTimer > 0 && dist > 40) {
-          // Quick melee rush weaving slightly left/right
+          // Measured melee approach weaving slightly left/right
           radial = 0.95;
           strafeWeight = 0.4;
-          moveSpd = 154;
+          moveSpd = 112;
         } else if (dist > 205) {
           // Close gap smoothly while dodging diagonally
           radial = 0.95;
           strafeWeight = 0.38;
-          moveSpd = 150;
+          moveSpd = 108;
         } else if (dist < 95) {
           // Step back & circle if player rushes too close during a gunfight
           radial = -0.7;
           strafeWeight = 0.85;
-          moveSpd = 138;
+          moveSpd = 98;
         } else {
-          // Ideal duel range: lively side-to-side strafing
-          radial = Math.sin(this.timeSec * 1.9 + bot.strafeTimer) * 0.18;
+          // Ideal duel range: steady, readable side-to-side strafing
+          radial = Math.sin(this.timeSec * 1.4 + bot.strafeTimer) * 0.16;
           strafeWeight = 1.0;
-          moveSpd = 130;
+          moveSpd = 92;
         }
 
         const perpX = -toPlayerY * bot.strafeDir;
@@ -2470,7 +2470,7 @@ export class SunlineEngine {
         }
       } else {
         // Calm sidewalk/roadside patrol
-        const patrolSpd = 66;
+        const patrolSpd = 52;
         if (bot.patrolAxis === 'x') {
           bot.x += bot.patrolDir * patrolSpd * dt;
           bot.angle = bot.patrolDir === 1 ? 0 : Math.PI;
