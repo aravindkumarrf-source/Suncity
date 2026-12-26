@@ -2,6 +2,7 @@ import {
   BUILDINGS,
   DROPOFF_POINTS,
   HEIST_POINTS,
+  HOSPITALS,
   PIER_RECT,
   ROAD_WIDTH,
   ROAD_X,
@@ -317,6 +318,14 @@ export class SunlineEngine {
   private escapeTimer = 0;
   private policeDispatchDelay = 0;
   private pendingPoliceBackup = false;
+  private hospitalCooldown = 0;
+  private hospitalCombatPause = 0;
+  private hospitalActiveId: string | null = null;
+  private hospitalMode: 'fast' | 'basic' | null = null;
+  private hospitalProgress = 0;
+  private hospitalRatePerSec = 0;
+  private hospitalStartMissingHp = 0;
+  private hospitalNoticeTimer = 0;
   private driftScoreAccum = 0;
   private comboText = '';
   private comboTimer = 0;
@@ -707,6 +716,14 @@ export class SunlineEngine {
     this.escapeTimer = 0;
     this.policeDispatchDelay = 0;
     this.pendingPoliceBackup = false;
+    this.hospitalCooldown = 0;
+    this.hospitalCombatPause = 0;
+    this.hospitalActiveId = null;
+    this.hospitalMode = null;
+    this.hospitalProgress = 0;
+    this.hospitalRatePerSec = 0;
+    this.hospitalStartMissingHp = 0;
+    this.hospitalNoticeTimer = 0;
     this.carryingLoot = false;
     this.lootValue = 0;
     this.sessionCash = 0;
@@ -1585,6 +1602,7 @@ export class SunlineEngine {
     // Firing weapon (drive-by or on-foot)
     if (inp.fire && this.fireCooldown <= 0) {
       this.fireCooldown = 0.145;
+      this.hospitalCombatPause = 2.5;
       const muzzleDist = this.currentVehicle ? 28 : 16;
       const bx = this.playerX + Math.cos(this.playerAimAngle) * muzzleDist;
       const by = this.playerY + Math.sin(this.playerAimAngle) * muzzleDist;
@@ -1612,6 +1630,7 @@ export class SunlineEngine {
         this.punchCooldown = 0.45;
       } else {
         this.punchCooldown = 0.36;
+        this.hospitalCombatPause = 2.5;
         this.playerPunchAnim = 0.22;
         this.playerPunchAngle = this.playerAimAngle;
         this.playerAngle = this.playerAimAngle;
@@ -1710,6 +1729,7 @@ export class SunlineEngine {
     // Check Heist Objectives
     this.updateObjectives(dt);
     this.updateTollGates(dt);
+    this.updateHospitals(dt);
 
     // Update Bullets
     for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -2742,8 +2762,134 @@ export class SunlineEngine {
     }
   }
 
+  private updateHospitals(dt: number) {
+    if (this.hospitalCooldown > 0) this.hospitalCooldown = Math.max(0, this.hospitalCooldown - dt);
+    if (this.hospitalCombatPause > 0) this.hospitalCombatPause = Math.max(0, this.hospitalCombatPause - dt);
+    if (this.hospitalNoticeTimer > 0) this.hospitalNoticeTimer = Math.max(0, this.hospitalNoticeTimer - dt);
+
+    const FAST_FEE = 250;
+    const FAST_FULL_SEC = 6.0;
+    const FAST_MIN_SEC = 2.0;
+    const BASIC_FULL_SEC = 12.0;
+    const BASIC_MIN_SEC = 3.5;
+
+    let activeHosp = null;
+    for (const h of HOSPITALS) {
+      const dist = Math.hypot(this.playerX - h.x, this.playerY - h.y);
+      if (dist <= h.radius) {
+        activeHosp = h;
+        break;
+      }
+    }
+
+    if (!activeHosp) {
+      if (this.hospitalActiveId) {
+        if (this.playerHealth < this.playerMaxHealth - 1) {
+          this.spawnPopup(this.playerX, this.playerY - 34, 'Care paused (left pad)', '#F59E0B');
+        }
+        this.hospitalActiveId = null;
+        this.hospitalMode = null;
+        this.hospitalProgress = 0;
+        this.hospitalRatePerSec = 0;
+        this.hospitalStartMissingHp = 0;
+      }
+      return;
+    }
+
+    // Already at full HP
+    if (this.playerHealth >= this.playerMaxHealth - 0.1) {
+      this.hospitalActiveId = null;
+      this.hospitalMode = null;
+      this.hospitalProgress = 0;
+      this.hospitalRatePerSec = 0;
+      this.hospitalStartMissingHp = 0;
+      return;
+    }
+
+    // Require slowing down if driving through
+    if (this.currentVehicle) {
+      const spd = Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy);
+      if (spd > 110) {
+        if (this.hospitalNoticeTimer <= 0) {
+          this.emitAlert(`${activeHosp.name}: Slow down to receive care.`);
+          this.hospitalNoticeTimer = 2.5;
+        }
+        return;
+      }
+    }
+
+    // Cooldown after a completed heal (prevents camping)
+    if (this.hospitalCooldown > 0) {
+      if (this.hospitalNoticeTimer <= 0) {
+        this.emitAlert(`${activeHosp.name}: Ready in ${Math.ceil(this.hospitalCooldown)}s.`);
+        this.hospitalNoticeTimer = 2.5;
+      }
+      return;
+    }
+
+    // Start new treatment session when entering the pad while hurt
+    if (this.hospitalActiveId !== activeHosp.id) {
+      const missing = Math.max(1, this.playerMaxHealth - this.playerHealth);
+      this.hospitalActiveId = activeHosp.id;
+      this.hospitalStartMissingHp = missing;
+      this.hospitalProgress = 0;
+
+      if (this.cash >= FAST_FEE) {
+        this.cash -= FAST_FEE;
+        const duration = Math.max(FAST_MIN_SEC, (missing / this.playerMaxHealth) * FAST_FULL_SEC);
+        this.hospitalMode = 'fast';
+        this.hospitalRatePerSec = missing / duration;
+        this.audio.playCash();
+        this.spawnPopup(activeHosp.x, activeHosp.y - 42, `Fast Care -$${FAST_FEE} (${duration.toFixed(1)}s)`, '#34D399');
+        this.emitAlert(`${activeHosp.name}: Fast Care started — stay inside (${duration.toFixed(1)}s)`);
+        this.callbacks.onProgressSave({
+          cash: this.cash,
+          score: this.score,
+          respect: this.respect,
+          heistsCompleted: this.heistsCompleted,
+          escapesCompleted: this.escapesCompleted,
+        });
+      } else {
+        const duration = Math.max(BASIC_MIN_SEC, (missing / this.playerMaxHealth) * BASIC_FULL_SEC);
+        this.hospitalMode = 'basic';
+        this.hospitalRatePerSec = missing / duration;
+        this.spawnPopup(activeHosp.x, activeHosp.y - 42, `Basic Care Free (${duration.toFixed(1)}s)`, '#38BDF8');
+        this.emitAlert(`${activeHosp.name}: Free Basic Care started — stay inside (${duration.toFixed(1)}s)`);
+      }
+    }
+
+    // Pause healing during active combat (shooting or taking damage)
+    if (this.hospitalCombatPause > 0) {
+      if (this.hospitalNoticeTimer <= 0) {
+        this.spawnPopup(this.playerX, this.playerY - 36, 'Care paused (combat)', '#F59E0B');
+        this.hospitalNoticeTimer = 2.0;
+      }
+      return;
+    }
+
+    this.playerHealth = Math.min(this.playerMaxHealth, this.playerHealth + this.hospitalRatePerSec * dt);
+    this.hospitalProgress = Math.max(
+      0,
+      Math.min(1, 1 - (this.playerMaxHealth - this.playerHealth) / Math.max(1, this.hospitalStartMissingHp))
+    );
+
+    if (this.playerHealth >= this.playerMaxHealth - 0.1) {
+      this.playerHealth = this.playerMaxHealth;
+      this.hospitalCooldown = 15;
+      this.hospitalActiveId = null;
+      this.hospitalMode = null;
+      this.hospitalProgress = 0;
+      this.hospitalRatePerSec = 0;
+      this.hospitalStartMissingHp = 0;
+      this.audio.playCash();
+      this.spawnPopup(activeHosp.x, activeHosp.y - 42, 'Fully Healed! +HP', '#34D399');
+      this.emitAlert(`${activeHosp.name}: Fully healed!`);
+    }
+  }
+
   private damagePlayer(amount: number, reason: string, fromPvp = false) {
     if (this.phase !== 'PLAYING') return;
+    this.hospitalCombatPause = 2.5;
     if (this.playerArmor > 0) {
       const absorbed = Math.min(this.playerArmor, amount * 0.65);
       this.playerArmor -= absorbed;
@@ -2999,6 +3145,75 @@ export class SunlineEngine {
       ctx.moveTo(s.x1, s.y1);
       ctx.lineTo(s.x2, s.y2);
       ctx.stroke();
+    }
+
+    // Hospital healing pads (real players only)
+    const hospPulse = 0.5 + 0.5 * Math.sin(this.timeSec * 3.8);
+    for (const h of HOSPITALS) {
+      const isTreating = this.hospitalActiveId === h.id;
+      const isPaused = isTreating && this.hospitalCombatPause > 0;
+      const ringColor = isTreating
+        ? isPaused
+          ? '#F59E0B'
+          : this.hospitalMode === 'fast'
+            ? '#34D399'
+            : '#38BDF8'
+        : '#EF4444';
+      ctx.save();
+      // Base pad fill
+      ctx.fillStyle = isTreating ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.12)';
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+      ctx.fill();
+      // Outer border ring
+      ctx.strokeStyle = ringColor;
+      ctx.lineWidth = isTreating ? 3.5 : 2.2;
+      ctx.globalAlpha = isTreating ? 0.9 : 0.45 + hospPulse * 0.35;
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, h.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      // Progress arc while healing
+      if (isTreating && this.hospitalProgress > 0) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(
+          h.x,
+          h.y,
+          h.radius - 4,
+          -Math.PI / 2,
+          -Math.PI / 2 + Math.PI * 2 * this.hospitalProgress
+        );
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+      // Medical emblem circle + red cross in center
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.beginPath();
+      ctx.arc(h.x, h.y, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#DC2626';
+      ctx.fillRect(h.x - 10, h.y - 3.5, 20, 7);
+      ctx.fillRect(h.x - 3.5, h.y - 10, 7, 20);
+      // Upright label
+      ctx.translate(h.x, h.y);
+      if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
+      ctx.font = '700 10px Manrope, sans-serif';
+      ctx.textAlign = 'center';
+      const label = isTreating
+        ? isPaused
+          ? 'CARE PAUSED'
+          : this.hospitalMode === 'fast'
+            ? `FAST CARE ${Math.round(this.hospitalProgress * 100)}%`
+            : `BASIC CARE ${Math.round(this.hospitalProgress * 100)}%`
+        : 'HOSPITAL · $250 FAST';
+      const lw = ctx.measureText(label).width;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+      ctx.fillRect(-lw / 2 - 5, -h.radius - 18, lw + 10, 15);
+      ctx.fillStyle = isTreating ? ringColor : '#FCA5A5';
+      ctx.fillText(label, 0, -h.radius - 7);
+      ctx.restore();
     }
 
     // Active Objective Beacon (Heist pickup or Safe Dropoff)
@@ -3897,6 +4112,22 @@ export class SunlineEngine {
       } else {
         mctx.fillRect(gate.x * scaleX - 5, gate.y * scaleY - 1.5, 10, 3);
       }
+    }
+
+    // Hospital markers ('H' medical badge)
+    for (const h of HOSPITALS) {
+      const hx = h.x * scaleX;
+      const hy = h.y * scaleY;
+      mctx.fillStyle = '#FFFFFF';
+      mctx.fillRect(hx - 4.5, hy - 4.5, 9, 9);
+      mctx.strokeStyle = '#DC2626';
+      mctx.lineWidth = 1;
+      mctx.strokeRect(hx - 4.5, hy - 4.5, 9, 9);
+      mctx.fillStyle = '#DC2626';
+      mctx.font = '700 7px Manrope, sans-serif';
+      mctx.textAlign = 'center';
+      mctx.textBaseline = 'middle';
+      mctx.fillText('H', hx, hy + 0.5);
     }
 
     // Objective blip

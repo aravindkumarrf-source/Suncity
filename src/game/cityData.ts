@@ -189,6 +189,21 @@ export const TOLL_GATES: TollGateDef[] = [
   { id: 'toll-south-park', name: 'South Park Toll', x: 1020, y: 1540, axis: 'vertical', fee: 150 },
 ];
 
+export interface HospitalDef {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export const HOSPITALS: HospitalDef[] = [
+  { id: 'hosp-strip', name: 'Oceanfront Clinic', x: 420, y: 980, radius: 56 },
+  { id: 'hosp-downtown', name: 'Central City Hospital', x: 1860, y: 760, radius: 56 },
+  { id: 'hosp-park', name: 'Palm Park Med Center', x: 1320, y: 1800, radius: 56 },
+  { id: 'hosp-docks', name: 'Harbor Trauma Bay', x: 2740, y: 1020, radius: 56 },
+];
+
 export function isPointInWater(x: number, y: number, radius = 0): boolean {
   // Wooden pier is walkable/drivable over the ocean
   if (
