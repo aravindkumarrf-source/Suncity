@@ -141,7 +141,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
               <div className="space-y-1.5">
                 <h4 className="font-semibold text-[#F1F5F9]">Fair-Play Daily Takedown Limit</h4>
                 <p className="text-[#9AA7B8]">
-                  In multiplayer combat, players can fight and shoot other players inside the city. Each player has a limit of <strong className="text-[#CBD5E1]">{DAILY_TAKEDOWN_LIMIT} player-vs-player takedowns per day</strong>. Once you are taken down {DAILY_TAKEDOWN_LIMIT} times in a single day, play pauses until the next day (the counter resets automatically at midnight local time). Standard police busts do not count against this daily limit.
+                  In multiplayer combat, players can fight and shoot other players inside the city. Each player has a limit of <strong className="text-[#CBD5E1]">{DAILY_TAKEDOWN_LIMIT} player-vs-player takedowns per day</strong>. Once you are taken down {DAILY_TAKEDOWN_LIMIT} times in a single day, play pauses until the next day (the counter resets automatically at 12:00 AM IST on server time). Standard police busts do not count against this daily limit.
                 </p>
               </div>
               <div className="space-y-1.5">

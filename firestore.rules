@@ -191,6 +191,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDailyTakedowns(data, userId) {
+      return data.keys().hasAll(['uid', 'dateKey', 'count', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'count', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.dateKey is string
+        && data.dateKey.size() == 10
+        && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.count is number
+        && data.count >= 0
+        && data.count <= 30
+        && data.updatedAt is timestamp;
+    }
+
     function isValidRunSession(data) {
       return data.keys().hasAll([
           'uid',
@@ -503,7 +518,7 @@ service cloud.firestore {
       // ---- Strictly Isolated Private Account PII, Free Play Quota & Owner-Activated License ----
       match /private/{docId} {
         allow get: if isValidId(userId)
-          && ((isOwner(userId) && (docId == 'account' || docId == 'identity' || docId == 'license' || docId == 'freePlay'))
+          && ((isOwner(userId) && (docId == 'account' || docId == 'identity' || docId == 'license' || docId == 'freePlay' || docId == 'takedowns'))
               || (isStoreOwner() && docId == 'license'));
         allow list: if false;
 
@@ -525,6 +540,12 @@ service cloud.firestore {
               && isVerified()
               && isOwner(userId)
               && isValidDailyFreePlay(incoming(), userId)
+              && incoming().updatedAt == request.time
+              && exists(/databases/$(database)/documents/players/$(userId)))
+            || (docId == 'takedowns'
+              && isVerified()
+              && isOwner(userId)
+              && isValidDailyTakedowns(incoming(), userId)
               && incoming().updatedAt == request.time
               && exists(/databases/$(database)/documents/players/$(userId)))
             || (docId == 'license'
@@ -552,6 +573,16 @@ service cloud.firestore {
               && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'usedSec', 'updatedAt'])
               && ((istDateMidnight(request.time) == istDateMidnight(existing().updatedAt)
                     && incoming().usedSec >= existing().usedSec)
+                  || istDateMidnight(request.time) > istDateMidnight(existing().updatedAt)))
+            || (docId == 'takedowns'
+              && isVerified()
+              && isOwner(userId)
+              && isValidDailyTakedowns(incoming(), userId)
+              && incoming().uid == existing().uid
+              && incoming().updatedAt == request.time
+              && incoming().diff(existing()).affectedKeys().hasOnly(['dateKey', 'count', 'updatedAt'])
+              && ((istDateMidnight(request.time) == istDateMidnight(existing().updatedAt)
+                    && incoming().count >= existing().count)
                   || istDateMidnight(request.time) > istDateMidnight(existing().updatedAt)))
             || (docId == 'license'
               && isStoreOwner()

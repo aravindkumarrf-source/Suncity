@@ -467,7 +467,7 @@ export function PurchaseModal({
                 Zero-fee direct UPI transfer — {selected === 'trial' ? '30-day manual renewal with no auto-debit.' : 'one-time lifetime payment with no auto-renewal.'} <span className="text-[#F1F5F9] font-medium">Payment confirmation within 3 minutes</span> after you submit your UTR.
               </p>
               <p className="text-[11px] text-[#CBD5E1]/90">
-                Gameplay rule: Arcade PvP shooting allows <span className="text-[#F1F5F9] font-medium">{DAILY_TAKEDOWN_LIMIT} takedowns per day</span>. After {DAILY_TAKEDOWN_LIMIT} takedowns in a day, play resumes the next day (resets at midnight).
+                Gameplay rule: Arcade PvP shooting allows <span className="text-[#F1F5F9] font-medium">{DAILY_TAKEDOWN_LIMIT} takedowns per day</span>. After {DAILY_TAKEDOWN_LIMIT} takedowns in a day, play resumes the next day (resets at 12:00 AM IST, server time).
               </p>
               {onOpenLegal && (
                 <div className="flex flex-wrap items-center gap-3 text-[11px]">

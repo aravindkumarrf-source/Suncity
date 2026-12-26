@@ -7,6 +7,7 @@ import {
   checkEmailDeliveryStatus,
   ensurePlayerProfile,
   fetchDailyFreePlay,
+  fetchDailyTakedowns,
   fetchGameLicense,
   fetchLeaderboard,
   fetchMyOrders,
@@ -20,6 +21,7 @@ import {
   recordGameSession,
   rejectUpiOrder,
   saveDailyFreePlay,
+  saveDailyTakedowns,
   saveGarageSelection,
   savePlayerProgress,
   saveStoreUpiConfig,
@@ -173,40 +175,6 @@ function saveStoredTaskData(uid: string | undefined, data: StoredTaskData): void
   }
 }
 
-interface StoredDailyTakedowns {
-  dateKey: string;
-  count: number;
-}
-
-function dailyTakedownKey(uid: string | undefined): string {
-  return `sunline_daily_takedowns_v1_${uid ?? 'guest'}`;
-}
-
-function loadDailyTakedowns(uid: string | undefined): number {
-  try {
-    const raw = window.localStorage.getItem(dailyTakedownKey(uid));
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw) as Partial<StoredDailyTakedowns>;
-    if (parsed.dateKey !== getLocalDateKey()) return 0;
-    return typeof parsed.count === 'number'
-      ? Math.max(0, Math.min(DAILY_TAKEDOWN_LIMIT, Math.floor(parsed.count)))
-      : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveDailyTakedowns(uid: string | undefined, count: number): void {
-  try {
-    const payload: StoredDailyTakedowns = {
-      dateKey: getLocalDateKey(),
-      count: Math.max(0, Math.min(DAILY_TAKEDOWN_LIMIT, Math.floor(count))),
-    };
-    window.localStorage.setItem(dailyTakedownKey(uid), JSON.stringify(payload));
-  } catch {
-    // Ignore storage quota/privacy errors
-  }
-}
 
 function resolveOwnerFounderLicense(
   account: User,
@@ -341,7 +309,7 @@ function MainApp() {
   const extraStatsRef = useRef(savedExtraStats);
   const claimedIdsRef = useRef(claimedTaskIds);
 
-  // Daily 10-takedown PvP limit & Firestore-backed daily 30-minute free play (server-time IST, always available 24/7)
+  // Server-backed daily 30-takedown PvP limit & daily 30-minute free play (server-time IST, always available 24/7)
   const [dailyTakedownsUsed, setDailyTakedownsUsed] = useState(0);
   const [dailyResetNotice, setDailyResetNotice] = useState('');
   const [resetInText, setResetInText] = useState(() => formatUntilNextIstMidnight(Date.now()));
@@ -355,9 +323,10 @@ function MainApp() {
   const serverOffsetMsRef = useRef(0);
   const getServerNowMs = useCallback(() => Date.now() + serverOffsetMsRef.current, []);
   const getServerDateKey = useCallback(() => getIstDateKey(Date.now() + serverOffsetMsRef.current), []);
-  const dailyDateRef = useRef(getLocalDateKey());
+  const dailyDateRef = useRef(getIstDateKey(Date.now()));
   const freePlayDateRef = useRef(getIstDateKey(Date.now()));
   const userUidRef = useRef<string | undefined>(undefined);
+  const dailyTakedownsRef = useRef(0);
   const freePlayUsedRef = useRef(0);
   const lastSyncedFreePlayRef = useRef(0);
 
@@ -401,18 +370,19 @@ function MainApp() {
 
   useEffect(() => {
     userUidRef.current = user?.uid;
-    setDailyTakedownsUsed(loadDailyTakedowns(user?.uid));
     setDailyResetNotice('');
     setFreePlayNotice('');
     setIsFreePlaySession(false);
-    dailyDateRef.current = getLocalDateKey();
+    dailyDateRef.current = getServerDateKey();
     if (!user?.uid) {
+      dailyTakedownsRef.current = 0;
+      setDailyTakedownsUsed(0);
       freePlayUsedRef.current = 0;
       lastSyncedFreePlayRef.current = 0;
       setFreePlayUsedSec(0);
       setFreePlayLoaded(false);
     }
-  }, [user?.uid]);
+  }, [user?.uid, getServerDateKey]);
 
   useEffect(() => {
     void syncServerClock();
@@ -420,15 +390,14 @@ function MainApp() {
       void syncServerClock();
     }, 5 * 60 * 1000);
     const timer = window.setInterval(() => {
-      const todayLocal = getLocalDateKey();
-      if (todayLocal !== dailyDateRef.current) {
-        dailyDateRef.current = todayLocal;
-        setDailyTakedownsUsed(0);
-        setDailyResetNotice('');
-        saveDailyTakedowns(userUidRef.current, 0);
-      }
       const serverNow = getServerNowMs();
       const serverToday = getIstDateKey(serverNow);
+      if (serverToday !== dailyDateRef.current) {
+        dailyDateRef.current = serverToday;
+        dailyTakedownsRef.current = 0;
+        setDailyTakedownsUsed(0);
+        setDailyResetNotice('');
+      }
       if (serverToday !== freePlayDateRef.current) {
         freePlayDateRef.current = serverToday;
         freePlayUsedRef.current = 0;
@@ -601,10 +570,11 @@ function MainApp() {
         setLicenseLoading(true);
         try {
           const serverToday = await syncServerClock();
-          const [p, lic, fp] = await Promise.all([
+          const [p, lic, fp, td] = await Promise.all([
             ensurePlayerProfile(nextUser),
             fetchGameLicense(nextUser.uid),
             fetchDailyFreePlay(nextUser.uid, serverToday),
+            fetchDailyTakedowns(nextUser.uid, serverToday),
           ]);
           setProfile(p);
           setLicense(resolveOwnerFounderLicense(nextUser, lic));
@@ -613,6 +583,9 @@ function MainApp() {
           lastSyncedFreePlayRef.current = fp.usedSec;
           setFreePlayUsedSec(fp.usedSec);
           setFreePlayLoaded(true);
+          dailyDateRef.current = td.dateKey;
+          dailyTakedownsRef.current = td.count;
+          setDailyTakedownsUsed(td.count);
           setAuthError('');
           void loadSessions(nextUser.uid);
           void loadLeaderboard();
@@ -682,6 +655,7 @@ function MainApp() {
       onProgressSave: (delta) => {
         const currentProfile = profileRef.current;
         if (currentProfile) {
+          const cashChanged = delta.cash !== currentProfile.cash;
           const updated: PlayerProfile = {
             ...currentProfile,
             cash: delta.cash,
@@ -692,13 +666,18 @@ function MainApp() {
           };
           setProfile(updated);
           profileRef.current = updated;
-          // Debounce writes (>= 1.2s) for Firestore quota efficiency
           if (saveTimeoutRef.current !== null) {
             window.clearTimeout(saveTimeoutRef.current);
+            saveTimeoutRef.current = null;
           }
-          saveTimeoutRef.current = window.setTimeout(() => {
+          // Save money wallet changes straight to the server immediately; debounce non-cash stats
+          if (cashChanged) {
             void savePlayerProgress(updated).catch(() => {});
-          }, 1200);
+          } else {
+            saveTimeoutRef.current = window.setTimeout(() => {
+              void savePlayerProgress(updated).catch(() => {});
+            }, 1200);
+          }
         } else {
           setLocalCash(delta.cash);
         }
@@ -724,11 +703,17 @@ function MainApp() {
         }
       },
       onPvpTakedown: () => {
-        setDailyTakedownsUsed((prev) => {
-          const next = Math.min(DAILY_TAKEDOWN_LIMIT, prev + 1);
-          saveDailyTakedowns(userUidRef.current, next);
-          return next;
-        });
+        const serverToday = getServerDateKey();
+        const rolledOver = serverToday !== dailyDateRef.current;
+        const baseCount = rolledOver ? 0 : dailyTakedownsRef.current;
+        dailyDateRef.current = serverToday;
+        const next = Math.min(DAILY_TAKEDOWN_LIMIT, baseCount + 1);
+        dailyTakedownsRef.current = next;
+        setDailyTakedownsUsed(next);
+        const uid = userUidRef.current;
+        if (uid) {
+          void saveDailyTakedowns(uid, serverToday, next).catch(() => {});
+        }
       },
     });
 
@@ -1033,9 +1018,23 @@ function MainApp() {
       document.getElementById('free-play')?.scrollIntoView({ behavior: 'smooth' });
       return;
     }
-    if (isDailyLocked) {
+    // Also re-sync server-backed daily takedowns (30/day IST) before launching
+    let latestTakedowns = serverToday !== dailyDateRef.current ? 0 : dailyTakedownsRef.current;
+    try {
+      const td = await fetchDailyTakedowns(user.uid, serverToday);
+      latestTakedowns =
+        serverToday !== dailyDateRef.current || td.dateKey !== dailyDateRef.current
+          ? td.count
+          : Math.max(latestTakedowns, td.count);
+      dailyDateRef.current = td.dateKey;
+      dailyTakedownsRef.current = latestTakedowns;
+      setDailyTakedownsUsed(latestTakedowns);
+    } catch {
+      // Keep current in-memory value on transient failure
+    }
+    if (latestTakedowns >= DAILY_TAKEDOWN_LIMIT) {
       setDailyResetNotice(
-        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks in ${resetInText}.`
+        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks at 12:00 AM IST (${resetInText}).`
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -1058,9 +1057,30 @@ function MainApp() {
       setPurchaseOpen(true);
       return;
     }
+    // Always re-sync authoritative server clock + takedowns before full play launch
+    if (user) {
+      void syncServerClock().then(async (serverToday) => {
+        try {
+          const td = await fetchDailyTakedowns(user.uid, serverToday);
+          dailyDateRef.current = td.dateKey;
+          dailyTakedownsRef.current = td.count;
+          setDailyTakedownsUsed(td.count);
+          if (td.count >= DAILY_TAKEDOWN_LIMIT) {
+            setIsPlayingView(false);
+            engineRef.current?.pauseGame();
+            setDailyResetNotice(
+              `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks at 12:00 AM IST (${resetInText}).`
+            );
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+        } catch {
+          // Keep current state on transient failure
+        }
+      });
+    }
     if (isDailyLocked) {
       setDailyResetNotice(
-        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks in ${resetInText}.`
+        `Daily takedown limit reached (${DAILY_TAKEDOWN_LIMIT}/${DAILY_TAKEDOWN_LIMIT}). Come back tomorrow to play again — unlocks at 12:00 AM IST (${resetInText}).`
       );
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;

@@ -27,6 +27,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 import {
+  DAILY_TAKEDOWN_LIMIT,
   DEFAULT_OWNER_QR_PATH,
   DEFAULT_UPI_CONFIG,
   FREE_PLAY_DURATION_SEC,
@@ -220,7 +221,12 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
 
   let profile: PlayerProfile;
   try {
-    const snap = await getDoc(playerRef);
+    let snap;
+    try {
+      snap = await getDocFromServer(playerRef);
+    } catch {
+      snap = await getDoc(playerRef);
+    }
     if (snap.exists()) {
       const data = snap.data();
       profile = {
@@ -885,6 +891,99 @@ export async function saveDailyFreePlay(
     await updateDoc(ref, {
       dateKey: serverDateKey,
       usedSec: safeUsed,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchDailyTakedowns(
+  uid: string,
+  serverDateKey: string
+): Promise<{ dateKey: string; count: number }> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) {
+    return { dateKey: serverDateKey, count: 0 };
+  }
+  const path = `players/${uid}/private/takedowns`;
+  const ref = doc(db, 'players', uid, 'private', 'takedowns');
+  try {
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
+    if (!snap.exists()) {
+      return { dateKey: serverDateKey, count: 0 };
+    }
+    const data = snap.data();
+    const updatedMs =
+      typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : null;
+    // Derive the last takedown day strictly from the Firebase server timestamp in IST
+    const storedServerDate =
+      updatedMs !== null
+        ? getIstDateKey(updatedMs)
+        : typeof data.dateKey === 'string' && DATE_KEY_RE.test(data.dateKey)
+        ? data.dateKey
+        : serverDateKey;
+    const storedCount = clampInt(Number(data.count), 0, DAILY_TAKEDOWN_LIMIT);
+    if (storedServerDate < serverDateKey) {
+      return { dateKey: serverDateKey, count: 0 };
+    }
+    return {
+      dateKey: storedServerDate,
+      count: storedCount,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveDailyTakedowns(
+  uid: string,
+  serverDateKey: string,
+  count: number
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) return;
+  if (!DATE_KEY_RE.test(serverDateKey)) return;
+  const safeCount = clampInt(count, 0, DAILY_TAKEDOWN_LIMIT);
+  const path = `players/${uid}/private/takedowns`;
+  const ref = doc(db, 'players', uid, 'private', 'takedowns');
+  try {
+    let snap;
+    try {
+      snap = await getDocFromServer(ref);
+    } catch {
+      snap = await getDoc(ref);
+    }
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid,
+        dateKey: serverDateKey,
+        count: safeCount,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    }
+    const existingData = snap.data();
+    const existingUpdatedMs =
+      typeof existingData.updatedAt?.toMillis === 'function'
+        ? existingData.updatedAt.toMillis()
+        : null;
+    const existingServerDate =
+      existingUpdatedMs !== null
+        ? getIstDateKey(existingUpdatedMs)
+        : typeof existingData.dateKey === 'string'
+        ? existingData.dateKey
+        : '';
+    const existingCount = clampInt(Number(existingData.count), 0, DAILY_TAKEDOWN_LIMIT);
+    // Never roll back before the server's last recorded IST day; same day must be monotonic
+    if (existingServerDate && serverDateKey < existingServerDate) return;
+    if (serverDateKey === existingServerDate && safeCount <= existingCount) return;
+    await updateDoc(ref, {
+      dateKey: serverDateKey,
+      count: safeCount,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {

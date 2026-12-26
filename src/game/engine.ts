@@ -1607,8 +1607,7 @@ export class SunlineEngine {
           if (dPlayer < 56 || dReach < 44) {
             bot.health -= 12;
             bot.hitFlash = 0.18;
-            bot.hostile = true;
-            bot.hostileTimer = 25;
+            this.tryAggroBot(bot);
             const kx = Math.cos(this.playerAimAngle) * 14;
             const ky = Math.sin(this.playerAimAngle) * 14;
             const pushed = resolveCircleBuildingCollisions(bot.x + kx, bot.y + ky, 13);
@@ -1772,8 +1771,7 @@ export class SunlineEngine {
             if (Math.hypot(b.x - bot.x, b.y - bot.y) < 18) {
               bot.health -= 5;
               bot.hitFlash = 0.16;
-              bot.hostile = true;
-              bot.hostileTimer = 25;
+              this.tryAggroBot(bot);
               this.spawnSparks(b.x, b.y, 7, '#F97316');
               this.spawnPopup(bot.x, bot.y - 26, '-5', '#FDBA74');
               if (bot.health <= 0) {
@@ -2227,7 +2225,23 @@ export class SunlineEngine {
     bot.health = 0;
   }
 
+  private tryAggroBot(bot: BotPlayerEntity) {
+    if (bot.hostile && bot.hostileTimer > 0) {
+      bot.hostileTimer = 25;
+      return;
+    }
+    const anotherBotAttacking = this.bots.some(
+      (other) => other !== bot && other.respawnTimer <= 0 && other.hostile && other.hostileTimer > 0
+    );
+    if (anotherBotAttacking) {
+      return;
+    }
+    bot.hostile = true;
+    bot.hostileTimer = 25;
+  }
+
   private updateBots(dt: number, combatActive: boolean) {
+    let activeAttackerId: string | null = null;
     for (const bot of this.bots) {
       if (bot.hitFlash > 0) bot.hitFlash -= dt;
       if (bot.fireCooldown > 0) bot.fireCooldown -= dt;
@@ -2256,6 +2270,14 @@ export class SunlineEngine {
       }
 
       if (bot.hostile && combatActive) {
+        if (activeAttackerId !== null && activeAttackerId !== bot.id) {
+          // Strict 1v1 rule: never allow a second bot to attack while another bot is already attacking
+          bot.hostile = false;
+          bot.hostileTimer = 0;
+          bot.retreatTimer = 0;
+          bot.hasRetreated = false;
+          continue;
+        }
         bot.hostileTimer -= dt;
         if (bot.hostileTimer <= 0) {
           bot.hostile = false;
@@ -2263,6 +2285,7 @@ export class SunlineEngine {
           bot.hasRetreated = false;
           continue;
         }
+        activeAttackerId = bot.id;
 
         const dx = this.playerX - bot.x;
         const dy = this.playerY - bot.y;
@@ -2291,9 +2314,6 @@ export class SunlineEngine {
         }
         if (bot.retreatTimer > 0) {
           bot.retreatTimer -= dt;
-          if (dist > 210 && bot.health < bot.maxHealth) {
-            bot.health = Math.min(bot.maxHealth, bot.health + dt * 6);
-          }
         }
 
         // Dynamic radial + perpendicular strafe movement (never frozen in one spot)

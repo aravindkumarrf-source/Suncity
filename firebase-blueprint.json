@@ -218,6 +218,37 @@
       },
       "required": ["uid", "dateKey", "usedSec", "updatedAt"]
     },
+    "DailyTakedowns": {
+      "title": "Daily Takedowns Allowance",
+      "description": "Owner-only daily PvP takedown counter (0 to 30 per day, resets strictly at 12:00 AM IST based on Firebase server request.time).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "description": "Server-synced IST calendar day key in YYYY-MM-DD format.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "count": {
+          "type": "number",
+          "description": "Daily takedowns used on the current server IST day (0 to 30, resets strictly when server IST date advances)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last takedown update."
+        }
+      },
+      "required": ["uid", "dateKey", "count", "updatedAt"]
+    },
     "GameRunSession": {
       "title": "Game Run Session",
       "description": "Immutable summary of a completed heist or free-roam banking run.",
@@ -605,6 +636,10 @@
     "/players/{userId}/private/freePlay": {
       "schema": { "$ref": "#/entities/DailyFreePlay" },
       "description": "Owner-only daily 30-minute free play usage record (resets each new calendar day)."
+    },
+    "/players/{userId}/private/takedowns": {
+      "schema": { "$ref": "#/entities/DailyTakedowns" },
+      "description": "Owner-only daily 30-takedown counter (resets strictly at 12:00 AM IST on Firebase server request.time)."
     },
     "/players/{userId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/PlayerLetter" },
