@@ -316,6 +316,7 @@ export class SunlineEngine {
   private wanted = 0;
   private escapeTimer = 0;
   private policeDispatchDelay = 0;
+  private pendingPoliceBackup = false;
   private driftScoreAccum = 0;
   private comboText = '';
   private comboTimer = 0;
@@ -571,6 +572,7 @@ export class SunlineEngine {
     this.wanted = 0;
     this.escapeTimer = 0;
     this.policeDispatchDelay = 0;
+    this.pendingPoliceBackup = false;
     this.policeStopCooldown = 6;
     for (const o of this.officers) {
       o.state = 'returning';
@@ -599,6 +601,7 @@ export class SunlineEngine {
     this.wanted = 0;
     this.escapeTimer = 0;
     this.policeDispatchDelay = 0;
+    this.pendingPoliceBackup = false;
     this.policeStopCooldown = 6;
     for (const o of this.officers) {
       o.state = 'returning';
@@ -703,6 +706,7 @@ export class SunlineEngine {
     this.wanted = 0;
     this.escapeTimer = 0;
     this.policeDispatchDelay = 0;
+    this.pendingPoliceBackup = false;
     this.carryingLoot = false;
     this.lootValue = 0;
     this.sessionCash = 0;
@@ -1188,16 +1192,35 @@ export class SunlineEngine {
     return best;
   }
 
+  private spawnBackupPoliceCruiser() {
+    const activeCops = this.vehicles.filter((v) => v.isPolice && v !== this.currentVehicle).length;
+    const targetCops = Math.min(5, this.wanted);
+    if (activeCops < targetCops) {
+      // Spawn backup cruisers far across the city so they visibly arrive from another district
+      const ang = Math.random() * Math.PI * 2;
+      const spawnDist = 1350 + Math.random() * 300;
+      const sx = Math.max(220, Math.min(WORLD_WIDTH - 220, this.playerX + Math.cos(ang) * spawnDist));
+      const sy = Math.max(200, Math.min(WORLD_HEIGHT - 200, this.playerY + Math.sin(ang) * spawnDist));
+      this.spawnPoliceCar(sx, sy);
+    }
+  }
+
+  private getEscapeDurationForStars(stars: number): number {
+    const table = [0, 7, 9, 11, 13, 14];
+    return table[Math.min(5, Math.max(0, stars))] ?? 14;
+  }
+
   private addWanted(stars: number, immediate = false) {
     const prev = this.wanted;
     this.wanted = Math.min(5, Math.max(this.wanted, stars));
     if (this.wanted > this.sessionMaxWanted) this.sessionMaxWanted = this.wanted;
-    // Shorter, snappier escape timer (11s at 1 star up to 19s at 5 stars)
-    this.escapeTimer = 9 + this.wanted * 2;
+    // Faster escape cooldown at 1–2 Stars (7s / 9s), scaling up to 14s at 5 Stars
+    this.escapeTimer = this.getEscapeDurationForStars(this.wanted);
 
     if (prev === 0 && this.wanted > 0 && !immediate) {
-      // Give the player a fair 6-second head start before police dispatch reacts
-      this.policeDispatchDelay = this.wanted === 1 ? 6.5 : 5.0;
+      // Generous head start before police dispatch reacts and sends backup
+      this.policeDispatchDelay = this.wanted === 1 ? 12.0 : 8.0;
+      this.pendingPoliceBackup = true;
       this.emitAlert(
         `Wanted Level ${this.wanted} — Police notified! Move out (${Math.ceil(this.policeDispatchDelay)}s head start)`
       );
@@ -1209,15 +1232,10 @@ export class SunlineEngine {
       if (prev > 0 || immediate) {
         this.emitAlert(`Wanted Level ${this.wanted} — Lose the pursuit!`);
       }
-      const activeCops = this.vehicles.filter((v) => v.isPolice && v !== this.currentVehicle).length;
-      const targetCops = Math.min(5, this.wanted);
-      if (activeCops < targetCops) {
-        // Spawn backup cruisers far across the city (off minimap edge) instead of right beside the player
-        const ang = Math.random() * Math.PI * 2;
-        const spawnDist = 1100 + Math.random() * 250;
-        const sx = Math.max(220, Math.min(WORLD_WIDTH - 220, this.playerX + Math.cos(ang) * spawnDist));
-        const sy = Math.max(200, Math.min(WORLD_HEIGHT - 200, this.playerY + Math.sin(ang) * spawnDist));
-        this.spawnPoliceCar(sx, sy);
+      if (this.policeDispatchDelay > 0) {
+        this.pendingPoliceBackup = true;
+      } else {
+        this.spawnBackupPoliceCruiser();
       }
     }
   }
@@ -1272,6 +1290,10 @@ export class SunlineEngine {
     if (this.policeStopCooldown > 0) this.policeStopCooldown -= dt;
     if (this.policeDispatchDelay > 0) {
       this.policeDispatchDelay = Math.max(0, this.policeDispatchDelay - dt);
+      if (this.policeDispatchDelay <= 0 && this.pendingPoliceBackup && this.wanted > 0) {
+        this.pendingPoliceBackup = false;
+        this.spawnBackupPoliceCruiser();
+      }
     }
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 28);
 
@@ -1925,22 +1947,22 @@ export class SunlineEngine {
           // Officer stepped out of the cruiser — car brakes cleanly with lights flashing
           v.vx *= Math.pow(0.06, dt);
           v.vy *= Math.pow(0.06, dt);
-          if (combatActive && this.wanted > 0 && Math.hypot(this.playerX - v.x, this.playerY - v.y) < 520) {
+          if (combatActive && this.wanted > 0 && Math.hypot(this.playerX - v.x, this.playerY - v.y) < 440) {
             copSeesPlayer = true;
           }
         } else if (combatActive && this.wanted > 0 && this.policeDispatchDelay <= 0) {
           const dx = this.playerX - v.x;
           const dy = this.playerY - v.y;
           const dist = Math.hypot(dx, dy);
-          if (dist < 460) copSeesPlayer = true;
+          if (dist < 380) copSeesPlayer = true;
 
           const desiredAngle = Math.atan2(dy, dx);
           const diff = normalizeAngle(desiredAngle - v.angle);
           v.angle += Math.max(-2.6 * dt, Math.min(2.6 * dt, diff));
 
-          // Gentler speeds at 1–2 Stars, intense pursuit at 3–5 Stars
-          const starSpeeds = [0, 140, 168, 215, 245, 275];
-          const baseSpd = starSpeeds[Math.min(5, this.wanted)] ?? 168;
+          // Relaxed speeds at 1–2 Stars, intense pursuit at 3–5 Stars
+          const starSpeeds = [0, 125, 150, 215, 245, 275];
+          const baseSpd = starSpeeds[Math.min(5, this.wanted)] ?? 150;
           let moveSpd = baseSpd;
 
           if (policeStandoff) {
@@ -2153,12 +2175,14 @@ export class SunlineEngine {
     // Escape countdown when no cop sees you (starts after dispatch head start ends)
     if (combatActive && this.wanted > 0 && this.policeDispatchDelay <= 0) {
       if (copSeesPlayer) {
-        this.escapeTimer = Math.min(14, this.escapeTimer + dt * 0.75);
+        const escapeMax = this.getEscapeDurationForStars(this.wanted);
+        this.escapeTimer = Math.min(escapeMax, this.escapeTimer + dt * 0.75);
       } else {
         this.escapeTimer -= dt;
         if (this.escapeTimer <= 0) {
           const escapeBonus = this.wanted * 500;
           this.wanted = 0;
+          this.pendingPoliceBackup = false;
           this.escapesCompleted += 1;
           this.cash += escapeBonus;
           this.sessionCash += escapeBonus;
