@@ -12,8 +12,10 @@ import {
   fetchLeaderboard,
   fetchMyOrders,
   fetchOwnerOrders,
+  fetchOwnerRegisteredPlayers,
   fetchPlayerLetters,
   fetchPlayerSessions,
+  type OwnerRegisteredPlayer,
   fetchRecentApprovals,
   fetchStoreUpiConfig,
   lockPlayerIdentity,
@@ -280,6 +282,9 @@ function MainApp() {
   const [lettersLoading, setLettersLoading] = useState(false);
   const [lettersOpen, setLettersOpen] = useState(false);
   const [ownerOrdersLoading, setOwnerOrdersLoading] = useState(false);
+  const [ownerPlayers, setOwnerPlayers] = useState<OwnerRegisteredPlayer[]>([]);
+  const [ownerTotalPlayers, setOwnerTotalPlayers] = useState(0);
+  const [ownerPlayersLoading, setOwnerPlayersLoading] = useState(false);
   const [ownerActionBusyId, setOwnerActionBusyId] = useState<string | null>(null);
   const [upiSaveBusy, setUpiSaveBusy] = useState(false);
   const [upiSaveMessage, setUpiSaveMessage] = useState('');
@@ -517,6 +522,24 @@ function MainApp() {
     }
   }, []);
 
+  const loadOwnerPlayers = useCallback(async () => {
+    setOwnerPlayersLoading(true);
+    try {
+      const res = await fetchOwnerRegisteredPlayers();
+      setOwnerTotalPlayers(res.totalCount);
+      setOwnerPlayers(res.players);
+    } catch {
+      // Errors logged by handleFirestoreError
+    } finally {
+      setOwnerPlayersLoading(false);
+    }
+  }, []);
+
+  const refreshOwnerPanel = useCallback(() => {
+    void loadOwnerOrders();
+    void loadOwnerPlayers();
+  }, [loadOwnerOrders, loadOwnerPlayers]);
+
   const loadMyOrders = useCallback(async (uid: string) => {
     try {
       const rows = await fetchMyOrders(uid);
@@ -593,9 +616,12 @@ function MainApp() {
           void loadLetters(nextUser.uid);
           if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
             void loadOwnerOrders();
+            void loadOwnerPlayers();
             void checkEmailDeliveryStatus().then((status) => setOwnerEmailConfigured(status));
           } else {
             setOwnerOrders([]);
+            setOwnerPlayers([]);
+            setOwnerTotalPlayers(0);
             setOwnerEmailConfigured(null);
           }
         } catch (err) {
@@ -610,6 +636,8 @@ function MainApp() {
         setSessions([]);
         setMyOrders([]);
         setOwnerOrders([]);
+        setOwnerPlayers([]);
+        setOwnerTotalPlayers(0);
         setOwnerEmailConfigured(null);
         setLetters([]);
         setLettersOpen(false);
@@ -618,7 +646,7 @@ function MainApp() {
     void loadLeaderboard();
     void loadRecentApprovals();
     return unsub;
-  }, [loadLeaderboard, loadLetters, loadMyOrders, loadOwnerOrders, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
+  }, [loadLeaderboard, loadLetters, loadMyOrders, loadOwnerOrders, loadOwnerPlayers, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
 
   // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
   useEffect(() => {
@@ -1666,6 +1694,9 @@ function MainApp() {
             upiConfig={upiConfig}
             myOrders={myOrders}
             ownerOrders={ownerOrders}
+            ownerPlayers={ownerPlayers}
+            ownerTotalPlayers={ownerTotalPlayers}
+            ownerPlayersLoading={ownerPlayersLoading}
             recentApprovals={recentApprovals}
             ownerOrdersLoading={ownerOrdersLoading}
             ownerActionBusyId={ownerActionBusyId}
@@ -1686,7 +1717,7 @@ function MainApp() {
             onlineCount={hud.onlineCount}
             botCount={hud.botCount}
             onRefreshLeaderboard={loadLeaderboard}
-            onRefreshOrders={loadOwnerOrders}
+            onRefreshOrders={refreshOwnerPanel}
             onRefreshMyStatus={() => void handleRefreshAccessStatus()}
             onSaveUpiConfig={(input) => void handleSaveUpiConfig(input)}
             onApproveOrder={(order) => void handleApproveOrder(order)}

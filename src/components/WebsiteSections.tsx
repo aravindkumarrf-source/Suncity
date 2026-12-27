@@ -18,6 +18,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import type { OwnerRegisteredPlayer } from '../firebase';
 import {
   DAILY_TAKEDOWN_LIMIT,
   formatFreePlayClock,
@@ -117,6 +118,9 @@ interface WebsiteSectionsProps {
   upiConfig: StoreUpiConfig | null;
   myOrders: SaleOrder[];
   ownerOrders: SaleOrder[];
+  ownerPlayers: OwnerRegisteredPlayer[];
+  ownerTotalPlayers: number;
+  ownerPlayersLoading: boolean;
   recentApprovals: RecentApproval[];
   ownerOrdersLoading: boolean;
   ownerActionBusyId: string | null;
@@ -176,6 +180,9 @@ export function WebsiteSections({
   upiConfig,
   myOrders,
   ownerOrders,
+  ownerPlayers,
+  ownerTotalPlayers,
+  ownerPlayersLoading,
   recentApprovals,
   ownerOrdersLoading,
   ownerActionBusyId,
@@ -227,6 +234,7 @@ export function WebsiteSections({
   const [qrImageInput, setQrImageInput] = useState<string>(upiConfig?.qrImageDataUrl ?? '');
   const [qrLocalError, setQrLocalError] = useState('');
   const [utrSearch, setUtrSearch] = useState('');
+  const [showAccountsList, setShowAccountsList] = useState(false);
 
   useEffect(() => {
     if (upiConfig) {
@@ -802,7 +810,7 @@ export function WebsiteSections({
                 className="px-3.5 py-2 bg-[#18212D] hover:bg-[#233041] border border-white/12 rounded-md text-xs font-medium text-[#E2E8F0] flex items-center gap-2 transition-colors whitespace-nowrap self-start sm:self-auto"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                Refresh Orders
+                Refresh Data
               </button>
             </div>
 
@@ -923,7 +931,23 @@ export function WebsiteSections({
               </div>
             </form>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-y border-white/8 py-4 text-sm">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 border-y border-white/8 py-4 text-sm">
+              <button
+                type="button"
+                onClick={() => setShowAccountsList((v) => !v)}
+                className="text-left group rounded-md -m-1.5 p-1.5 hover:bg-white/5 transition-colors"
+              >
+                <div className="text-xs text-[#9AA7B8] flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-[#38BDF8]" />
+                  Registered Accounts
+                </div>
+                <div className="font-mono-num text-xl font-semibold text-[#38BDF8] mt-0.5">
+                  {ownerPlayersLoading ? '...' : ownerTotalPlayers.toLocaleString('en-IN')}
+                </div>
+                <div className="text-[11px] text-[#64748B] group-hover:text-[#9AA7B8] mt-0.5">
+                  {showAccountsList ? 'Hide list' : 'View recent sign-ups'}
+                </div>
+              </button>
               <div>
                 <div className="text-xs text-[#9AA7B8]">Pending Approvals</div>
                 <div className={`font-mono-num text-xl font-semibold mt-0.5 ${pendingOrdersCount > 0 ? 'text-[#E5A93B]' : 'text-[#F1F5F9]'}`}>
@@ -936,13 +960,86 @@ export function WebsiteSections({
                   ₹{approvedRevenueInr.toLocaleString('en-IN')}
                 </div>
               </div>
-              <div className="col-span-2 sm:col-span-1">
+              <div>
                 <div className="text-xs text-[#9AA7B8]">Total Submissions</div>
                 <div className="font-mono-num text-xl font-semibold text-[#F1F5F9] mt-0.5">
                   {ownerOrders.length}
                 </div>
               </div>
             </div>
+
+            {showAccountsList && (
+              <div className="bg-[#0B0F14]/70 border border-white/10 rounded-md p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-[#F1F5F9]">
+                      Recent Customer Accounts ({ownerTotalPlayers} total)
+                    </div>
+                    <div className="text-[11px] text-[#9AA7B8]">
+                      Showing latest {ownerPlayers.length} signed-up player profiles (newest first).
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAccountsList(false)}
+                    className="text-xs text-[#9AA7B8] hover:text-white"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                {ownerPlayersLoading ? (
+                  <p className="text-xs text-[#9AA7B8]">Loading registered accounts...</p>
+                ) : ownerPlayers.length === 0 ? (
+                  <p className="text-xs text-[#9AA7B8]">No registered player accounts found yet.</p>
+                ) : (
+                  <div className="overflow-x-auto max-h-72 overflow-y-auto border-t border-white/8">
+                    <table className="w-full text-left text-xs">
+                      <thead className="sticky top-0 bg-[#0B0F14] text-[#9AA7B8] border-b border-white/8">
+                        <tr>
+                          <th className="py-2 pr-3 font-medium">Player</th>
+                          <th className="py-2 px-3 font-medium">Joined</th>
+                          <th className="py-2 px-3 font-medium text-right">Wallet</th>
+                          <th className="py-2 pl-3 font-medium text-right">Score</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/6">
+                        {ownerPlayers.map((p) => {
+                          const gMark = p.gender === 'female' ? ' ♀' : p.gender === 'male' ? ' ♂' : '';
+                          const joined = p.createdAtMs
+                            ? new Date(p.createdAtMs).toLocaleDateString('en-IN', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                              })
+                            : '—';
+                          return (
+                            <tr key={p.uid} className="hover:bg-white/[0.03]">
+                              <td className="py-2 pr-3 text-[#F1F5F9] whitespace-nowrap">
+                                <span className="font-medium">{p.displayName}</span>
+                                <span className="text-[#9AA7B8]">{gMark}</span>
+                                {p.playerCode && !p.displayName.includes(p.playerCode) && (
+                                  <span className="ml-1.5 font-mono-num text-[10px] text-[#64748B]">
+                                    {p.playerCode}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 px-3 text-[#9AA7B8] whitespace-nowrap">{joined}</td>
+                              <td className="py-2 px-3 font-mono-num text-[#34D399] text-right whitespace-nowrap">
+                                ${p.cash.toLocaleString('en-US')}
+                              </td>
+                              <td className="py-2 pl-3 font-mono-num text-[#CBD5E1] text-right whitespace-nowrap">
+                                {p.score.toLocaleString('en-US')}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
 
             {ownerEmailConfigured === false && (
               <div className="rounded-md border border-[#E5A93B]/30 bg-[#E5A93B]/10 px-3.5 py-2.5 text-xs text-[#FDE68A]">

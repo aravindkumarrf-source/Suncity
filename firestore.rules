@@ -435,9 +435,9 @@ service cloud.firestore {
 
     // ---- Public Player Profiles & Leaderboard ----
     match /players/{userId} {
-      // No PII is stored here; public leaderboard entries only.
-      allow get: if isValidId(userId) && (isOwner(userId) || (resource != null && existing().isPublicLeaderboard == true));
-      allow list: if existing().isPublicLeaderboard == true;
+      // No PII is stored here; public leaderboard entries plus owner account count access.
+      allow get: if isValidId(userId) && (isOwner(userId) || isStoreOwner() || (resource != null && existing().isPublicLeaderboard == true));
+      allow list: if isStoreOwner() || existing().isPublicLeaderboard == true;
 
       allow create: if isVerified()
         && isValidId(userId)

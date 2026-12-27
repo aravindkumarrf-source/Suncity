@@ -10,6 +10,7 @@ import {
   addDoc,
   collection,
   doc,
+  getCountFromServer,
   getDoc,
   getDocFromServer,
   getDocs,
@@ -1081,6 +1082,69 @@ export async function fetchOwnerOrders(): Promise<SaleOrder[]> {
     return snap.docs
       .map((d) => normalizeOrderDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => b.createdAtMs - a.createdAtMs);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export interface OwnerRegisteredPlayer {
+  uid: string;
+  displayName: string;
+  gender?: PlayerGender;
+  playerCode?: string;
+  identityLocked: boolean;
+  cash: number;
+  score: number;
+  heistsCompleted: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+  isPublicLeaderboard: boolean;
+}
+
+export async function fetchOwnerRegisteredPlayers(): Promise<{
+  totalCount: number;
+  players: OwnerRegisteredPlayer[];
+}> {
+  if (
+    !auth.currentUser ||
+    auth.currentUser.email !== SELLER_PAYOUT_EMAIL ||
+    !auth.currentUser.emailVerified
+  ) {
+    return { totalCount: 0, players: [] };
+  }
+  const path = 'players';
+  try {
+    const colRef = collection(db, path);
+    const [countSnap, listSnap] = await Promise.all([
+      getCountFromServer(colRef),
+      getDocs(query(colRef, orderBy('createdAt', 'desc'), limit(100))),
+    ]);
+    const players: OwnerRegisteredPlayer[] = listSnap.docs.map((d) => {
+      const data = d.data();
+      const createdAtMs =
+        typeof data.createdAt?.toMillis === 'function' ? data.createdAt.toMillis() : 0;
+      const updatedAtMs =
+        typeof data.updatedAt?.toMillis === 'function' ? data.updatedAt.toMillis() : createdAtMs;
+      return {
+        uid: String(data.uid || d.id),
+        displayName: sanitizeDisplayName(
+          typeof data.displayName === 'string' ? data.displayName : 'Driver'
+        ),
+        gender: data.gender === 'female' ? 'female' : data.gender === 'male' ? 'male' : undefined,
+        playerCode: typeof data.playerCode === 'string' ? data.playerCode : undefined,
+        identityLocked: data.identityLocked === true,
+        cash: clampInt(Number(data.cash), 0, 99999999),
+        score: clampInt(Number(data.score), 0, 99999999),
+        heistsCompleted: clampInt(Number(data.heistsCompleted), 0, 100000),
+        createdAtMs,
+        updatedAtMs,
+        isPublicLeaderboard: data.isPublicLeaderboard !== false,
+      };
+    });
+    return {
+      totalCount: Math.max(countSnap.data().count, players.length),
+      players,
+    };
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
