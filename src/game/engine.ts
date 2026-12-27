@@ -1144,18 +1144,26 @@ export class SunlineEngine {
         } else if (msg.type === 'player:left' && msg.id) {
           this.remotePlayers.delete(msg.id);
         } else if (msg.type === 'fx:shot' && typeof msg.x === 'number' && typeof msg.y === 'number' && typeof msg.angle === 'number') {
-          this.bullets.push({
-            x: msg.x,
-            y: msg.y,
-            vx: Math.cos(msg.angle) * 860,
-            vy: Math.sin(msg.angle) * 860,
-            life: 0.55,
-            fromPlayer: false,
-            color: msg.shooterId ? '#FF6B35' : '#FBBF24',
-            shooterId: msg.shooterId,
-            shooterName: msg.shooterName,
-            shooterGuard: Boolean(msg.shooterGuard),
-          });
+          const speed = 860;
+          const maxDist =
+            typeof msg.maxDist === 'number' && Number.isFinite(msg.maxDist)
+              ? Math.max(0, Math.min(558, msg.maxDist))
+              : 473;
+          const life = Math.min(0.55, maxDist / speed);
+          if (life > 0) {
+            this.bullets.push({
+              x: msg.x,
+              y: msg.y,
+              vx: Math.cos(msg.angle) * speed,
+              vy: Math.sin(msg.angle) * speed,
+              life,
+              fromPlayer: false,
+              color: msg.shooterId ? '#FF6B35' : '#FBBF24',
+              shooterId: msg.shooterId,
+              shooterName: msg.shooterName,
+              shooterGuard: Boolean(msg.shooterGuard),
+            });
+          }
         } else if (msg.type === 'fx:takedown' && msg.killerId && msg.targetName) {
           if (this.selfId && msg.killerId === this.selfId) {
             const dedupKey = `${msg.targetId || msg.targetName}:${Math.floor((msg.timestamp || Date.now()) / 3000)}`;
@@ -1676,19 +1684,33 @@ export class SunlineEngine {
       const muzzleDist = this.currentVehicle ? 28 : 16;
       const bx = this.playerX + Math.cos(this.playerAimAngle) * muzzleDist;
       const by = this.playerY + Math.sin(this.playerAimAngle) * muzzleDist;
-      this.bullets.push({
-        x: bx,
-        y: by,
-        vx: Math.cos(this.playerAimAngle) * 900,
-        vy: Math.sin(this.playerAimAngle) * 900,
-        life: 0.62,
-        fromPlayer: true,
-        color: '#FDE047',
-      });
+      const bulletSpeed = 900;
+      const maxVisibleDist = this.getVisibleRayDistance(bx, by, this.playerAimAngle);
+      const maxDist = Math.min(558, maxVisibleDist);
+      const maxLife = maxDist / bulletSpeed;
+      if (maxLife > 0 && this.isWorldPointVisible(bx, by)) {
+        this.bullets.push({
+          x: bx,
+          y: by,
+          vx: Math.cos(this.playerAimAngle) * bulletSpeed,
+          vy: Math.sin(this.playerAimAngle) * bulletSpeed,
+          life: maxLife,
+          fromPlayer: true,
+          color: '#FDE047',
+        });
+      }
       this.spawnSparks(bx, by, 3, '#FBBF24');
       this.audio.playShot();
       this.shake = Math.max(this.shake, 2.2);
-      this.sendWs({ type: 'fx:shot', x: bx, y: by, angle: this.playerAimAngle });
+      if (maxDist > 0) {
+        this.sendWs({
+          type: 'fx:shot',
+          x: bx,
+          y: by,
+          angle: this.playerAimAngle,
+          maxDist: Math.round(maxDist),
+        });
+      }
     }
 
     // Hand Fighting (Melee Punch — on foot via Q / H / Punch button / R3)
@@ -1809,6 +1831,10 @@ export class SunlineEngine {
       b.y += b.vy * dt;
       b.life -= dt;
       if (b.life <= 0) {
+        this.bullets.splice(i, 1);
+        continue;
+      }
+      if (b.fromPlayer && !this.isWorldPointVisible(b.x, b.y)) {
         this.bullets.splice(i, 1);
         continue;
       }
@@ -3295,6 +3321,46 @@ export class SunlineEngine {
         topSpeedMph: this.peakSpeedMph,
       },
     });
+  }
+
+  private isWorldPointVisible(x: number, y: number, margin = 0): boolean {
+    const halfW = window.innerWidth / 2 + margin;
+    const halfH = window.innerHeight / 2 + margin;
+    const dx = x - this.camX;
+    const dy = y - this.camY;
+    if (Math.abs(this.camAngle) <= 0.0001) {
+      return Math.abs(dx) <= halfW && Math.abs(dy) <= halfH;
+    }
+    const c = Math.cos(-this.camAngle);
+    const s = Math.sin(-this.camAngle);
+    const sx = dx * c - dy * s;
+    const sy = dx * s + dy * c;
+    return Math.abs(sx) <= halfW && Math.abs(sy) <= halfH;
+  }
+
+  private getVisibleRayDistance(ox: number, oy: number, angle: number): number {
+    const halfW = window.innerWidth / 2;
+    const halfH = window.innerHeight / 2;
+    const dx = ox - this.camX;
+    const dy = oy - this.camY;
+    const ux = Math.cos(angle);
+    const uy = Math.sin(angle);
+    let sx = dx;
+    let sy = dy;
+    let vx = ux;
+    let vy = uy;
+    if (Math.abs(this.camAngle) > 0.0001) {
+      const c = Math.cos(-this.camAngle);
+      const s = Math.sin(-this.camAngle);
+      sx = dx * c - dy * s;
+      sy = dx * s + dy * c;
+      vx = ux * c - uy * s;
+      vy = ux * s + uy * c;
+    }
+    if (Math.abs(sx) > halfW || Math.abs(sy) > halfH) return 0;
+    const tx = vx > 1e-6 ? (halfW - sx) / vx : vx < -1e-6 ? (-halfW - sx) / vx : Infinity;
+    const ty = vy > 1e-6 ? (halfH - sy) / vy : vy < -1e-6 ? (-halfH - sy) / vy : Infinity;
+    return Math.max(0, Math.min(tx, ty));
   }
 
   private render() {

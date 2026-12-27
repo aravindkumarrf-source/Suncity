@@ -566,6 +566,7 @@ export interface ServerToClientMessage {
   x?: number;
   y?: number;
   angle?: number;
+  maxDist?: number;
   text?: string;
   author?: string;
   timestamp?: number;
@@ -591,6 +592,7 @@ export interface ClientToServerMessage {
   isFounder?: boolean;
   killerId?: string;
   killerName?: string;
+  maxDist?: number;
   text?: string;
 }
 

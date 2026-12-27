@@ -327,6 +327,9 @@ async function startServer() {
             x: clampNumber(parsed.x, 0, WORLD_WIDTH, current.x),
             y: clampNumber(parsed.y, 0, WORLD_HEIGHT, current.y),
             angle: clampNumber(parsed.angle, -Math.PI * 4, Math.PI * 4, current.angle),
+            ...(typeof parsed.maxDist === 'number' && Number.isFinite(parsed.maxDist)
+              ? { maxDist: clampNumber(parsed.maxDist, 0, 558, 473) }
+              : {}),
           },
           ws
         );
