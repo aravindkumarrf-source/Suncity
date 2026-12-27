@@ -19,6 +19,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -945,47 +946,66 @@ export async function saveDailyTakedowns(
   uid: string,
   serverDateKey: string,
   count: number
-): Promise<void> {
-  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) return;
-  if (!DATE_KEY_RE.test(serverDateKey)) return;
+): Promise<{ dateKey: string; count: number }> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !ID_RE.test(uid)) {
+    return { dateKey: serverDateKey, count: clampInt(count, 0, DAILY_TAKEDOWN_LIMIT) };
+  }
+  if (!DATE_KEY_RE.test(serverDateKey)) {
+    return { dateKey: serverDateKey, count: clampInt(count, 0, DAILY_TAKEDOWN_LIMIT) };
+  }
   const safeCount = clampInt(count, 0, DAILY_TAKEDOWN_LIMIT);
   const path = `players/${uid}/private/takedowns`;
   const ref = doc(db, 'players', uid, 'private', 'takedowns');
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(ref);
-    } catch {
-      snap = await getDoc(ref);
-    }
-    if (!snap.exists()) {
-      await setDoc(ref, {
-        uid,
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) {
+        tx.set(ref, {
+          uid,
+          dateKey: serverDateKey,
+          count: safeCount,
+          updatedAt: serverTimestamp(),
+        });
+        return { dateKey: serverDateKey, count: safeCount };
+      }
+      const existingData = snap.data();
+      const existingUpdatedMs =
+        typeof existingData.updatedAt?.toMillis === 'function'
+          ? existingData.updatedAt.toMillis()
+          : null;
+      const existingServerDate =
+        existingUpdatedMs !== null
+          ? getIstDateKey(existingUpdatedMs)
+          : typeof existingData.dateKey === 'string' && DATE_KEY_RE.test(existingData.dateKey)
+          ? existingData.dateKey
+          : '';
+      const existingCount = clampInt(Number(existingData.count), 0, DAILY_TAKEDOWN_LIMIT);
+
+      // Server already recorded a newer IST day — keep server state instead of rolling back
+      if (existingServerDate && serverDateKey < existingServerDate) {
+        return { dateKey: existingServerDate, count: existingCount };
+      }
+      // Same IST day: always advance monotonically (never drop below existing server count)
+      if (serverDateKey === existingServerDate) {
+        const nextCount = clampInt(Math.max(existingCount + 1, safeCount), 0, DAILY_TAKEDOWN_LIMIT);
+        if (nextCount === existingCount) {
+          return { dateKey: existingServerDate, count: existingCount };
+        }
+        tx.update(ref, {
+          dateKey: serverDateKey,
+          count: nextCount,
+          updatedAt: serverTimestamp(),
+        });
+        return { dateKey: serverDateKey, count: nextCount };
+      }
+      // New IST day rollover: start fresh from 1 (or safeCount if >= 1)
+      const rolloverCount = clampInt(Math.max(1, safeCount), 0, DAILY_TAKEDOWN_LIMIT);
+      tx.update(ref, {
         dateKey: serverDateKey,
-        count: safeCount,
+        count: rolloverCount,
         updatedAt: serverTimestamp(),
       });
-      return;
-    }
-    const existingData = snap.data();
-    const existingUpdatedMs =
-      typeof existingData.updatedAt?.toMillis === 'function'
-        ? existingData.updatedAt.toMillis()
-        : null;
-    const existingServerDate =
-      existingUpdatedMs !== null
-        ? getIstDateKey(existingUpdatedMs)
-        : typeof existingData.dateKey === 'string'
-        ? existingData.dateKey
-        : '';
-    const existingCount = clampInt(Number(existingData.count), 0, DAILY_TAKEDOWN_LIMIT);
-    // Never roll back before the server's last recorded IST day; same day must be monotonic
-    if (existingServerDate && serverDateKey < existingServerDate) return;
-    if (serverDateKey === existingServerDate && safeCount <= existingCount) return;
-    await updateDoc(ref, {
-      dateKey: serverDateKey,
-      count: safeCount,
-      updatedAt: serverTimestamp(),
+      return { dateKey: serverDateKey, count: rolloverCount };
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);

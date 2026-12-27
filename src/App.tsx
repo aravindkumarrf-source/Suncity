@@ -735,12 +735,23 @@ function MainApp() {
         const rolledOver = serverToday !== dailyDateRef.current;
         const baseCount = rolledOver ? 0 : dailyTakedownsRef.current;
         dailyDateRef.current = serverToday;
-        const next = Math.min(DAILY_TAKEDOWN_LIMIT, baseCount + 1);
-        dailyTakedownsRef.current = next;
-        setDailyTakedownsUsed(next);
+        const optimistic = Math.min(DAILY_TAKEDOWN_LIMIT, baseCount + 1);
+        dailyTakedownsRef.current = optimistic;
+        setDailyTakedownsUsed(optimistic);
         const uid = userUidRef.current;
         if (uid) {
-          void saveDailyTakedowns(uid, serverToday, next).catch(() => {});
+          void saveDailyTakedowns(uid, serverToday, optimistic)
+            .then((saved) => {
+              const sameDay = saved.dateKey === dailyDateRef.current;
+              dailyDateRef.current = saved.dateKey;
+              dailyTakedownsRef.current = sameDay
+                ? Math.max(dailyTakedownsRef.current, saved.count)
+                : saved.count;
+              setDailyTakedownsUsed(dailyTakedownsRef.current);
+            })
+            .catch(() => {
+              // Logged by handleFirestoreError; re-sync on next launch
+            });
         }
       },
     });
@@ -1090,10 +1101,14 @@ function MainApp() {
       void syncServerClock().then(async (serverToday) => {
         try {
           const td = await fetchDailyTakedowns(user.uid, serverToday);
+          const mergedCount =
+            serverToday !== dailyDateRef.current || td.dateKey !== dailyDateRef.current
+              ? td.count
+              : Math.max(dailyTakedownsRef.current, td.count);
           dailyDateRef.current = td.dateKey;
-          dailyTakedownsRef.current = td.count;
-          setDailyTakedownsUsed(td.count);
-          if (td.count >= DAILY_TAKEDOWN_LIMIT) {
+          dailyTakedownsRef.current = mergedCount;
+          setDailyTakedownsUsed(mergedCount);
+          if (mergedCount >= DAILY_TAKEDOWN_LIMIT) {
             setIsPlayingView(false);
             engineRef.current?.pauseGame();
             setDailyResetNotice(

@@ -758,7 +758,7 @@ export function GameHud({
 
             {dailyLivesLeft <= 0 && (
               <div className="text-xs text-[#FCA5A5] bg-[#7F1D1D]/40 border border-[#EF4444]/40 rounded-md px-3.5 py-2.5 leading-relaxed">
-                All {dailyLimit} player takedowns used today. Come back tomorrow to play again — unlocks in <strong className="text-white">{resetInText}</strong>.
+                All {dailyLimit} daily takedowns used today. Come back tomorrow to play again — unlocks in <strong className="text-white">{resetInText}</strong>.
               </div>
             )}
 

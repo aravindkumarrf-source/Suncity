@@ -3184,6 +3184,8 @@ export class SunlineEngine {
       } else {
         this.bustedByPlayer = false;
         this.bustedReason = reason;
+        // Count every defeat (street rival, officer, police, or hazard) against the 30/day server takedown limit
+        this.callbacks.onPvpTakedown?.(reason || 'Sunline City');
       }
       this.lastPvpAttacker = null;
       this.callbacks.onRunEnded({
