@@ -102,6 +102,10 @@ interface BotPlayerEntity {
   retreatTimer: number;
   hasRetreated: boolean;
   pushCloseTimer: number;
+  seekingHospitalId: string | null;
+  hospitalPauseTimer: number;
+  hospitalSlideTimer: number;
+  isHealingAtHospital: boolean;
 }
 
 interface PoliceOfficerEntity {
@@ -1022,6 +1026,10 @@ export class SunlineEngine {
         retreatTimer: 0,
         hasRetreated: false,
         pushCloseTimer: 0,
+        seekingHospitalId: null,
+        hospitalPauseTimer: 0,
+        hospitalSlideTimer: 0,
+        isHealingAtHospital: false,
       });
     });
 
@@ -1740,6 +1748,7 @@ export class SunlineEngine {
           if (dPlayer < 56 || dReach < 44) {
             bot.health -= 12;
             bot.hitFlash = 0.18;
+            bot.hospitalPauseTimer = 2.5;
             this.tryAggroBot(bot);
             const kx = Math.cos(this.playerAimAngle) * 14;
             const ky = Math.sin(this.playerAimAngle) * 14;
@@ -1910,6 +1919,7 @@ export class SunlineEngine {
             if (Math.hypot(b.x - bot.x, b.y - bot.y) < 18) {
               bot.health -= 5;
               bot.hitFlash = 0.16;
+              bot.hospitalPauseTimer = 2.5;
               this.tryAggroBot(bot);
               this.spawnSparks(b.x, b.y, 7, '#F97316');
               this.spawnPopup(bot.x, bot.y - 26, '-5', '#FDBA74');
@@ -2389,9 +2399,31 @@ export class SunlineEngine {
     bot.hostile = false;
     bot.hostileTimer = 0;
     bot.health = 0;
+    bot.seekingHospitalId = null;
+    bot.hospitalPauseTimer = 0;
+    bot.hospitalSlideTimer = 0;
+    bot.isHealingAtHospital = false;
+  }
+
+  private findNearestHospital(x: number, y: number) {
+    let best = HOSPITALS[0];
+    let bestDist = Infinity;
+    for (const h of HOSPITALS) {
+      const d = Math.hypot(h.x - x, h.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = h;
+      }
+    }
+    return best;
   }
 
   private tryAggroBot(bot: BotPlayerEntity) {
+    // Low-health bots keep fleeing to the hospital instead of turning back to duel
+    if (bot.seekingHospitalId && bot.health <= bot.maxHealth * 0.35) {
+      bot.hospitalPauseTimer = 2.5;
+      return;
+    }
     if (bot.hostile && bot.hostileTimer > 0) {
       bot.hostileTimer = 25;
       return;
@@ -2413,6 +2445,9 @@ export class SunlineEngine {
       if (bot.fireCooldown > 0) bot.fireCooldown -= dt;
       if (bot.punchCooldown > 0) bot.punchCooldown -= dt;
       if (bot.punchAnim > 0) bot.punchAnim -= dt;
+      if (bot.hospitalPauseTimer > 0) bot.hospitalPauseTimer = Math.max(0, bot.hospitalPauseTimer - dt);
+      if (bot.hospitalSlideTimer > 0) bot.hospitalSlideTimer = Math.max(0, bot.hospitalSlideTimer - dt);
+      bot.isHealingAtHospital = false;
 
       if (bot.respawnTimer > 0) {
         bot.respawnTimer -= dt;
@@ -2426,11 +2461,84 @@ export class SunlineEngine {
           bot.strafeDir = Math.random() < 0.5 ? 1 : -1;
           bot.strafeTimer = 1.1 + Math.random() * 1.2;
           bot.pushCloseTimer = 0;
+          bot.seekingHospitalId = null;
+          bot.hospitalPauseTimer = 0;
+          bot.hospitalSlideTimer = 0;
+          bot.isHealingAtHospital = false;
           const rx = ROAD_X[Math.floor(Math.random() * ROAD_X.length)];
           const ry = ROAD_Y[Math.floor(Math.random() * ROAD_Y.length)];
           const safe = resolveCircleBuildingCollisions(rx + (Math.random() < 0.5 ? 74 : -74), ry + (Math.random() < 0.5 ? 74 : -74), 13);
           bot.x = safe.x;
           bot.y = safe.y;
+        }
+        continue;
+      }
+
+      // Low-health retreat: run to the nearest hospital and heal slower than real players (18s full heal)
+      if (!bot.seekingHospitalId && bot.health > 0 && bot.health <= bot.maxHealth * 0.35) {
+        const nearest = this.findNearestHospital(bot.x, bot.y);
+        bot.seekingHospitalId = nearest.id;
+        bot.hostile = false;
+        bot.hostileTimer = 0;
+        bot.retreatTimer = 0;
+        bot.pushCloseTimer = 0;
+        if (this.isWorldPointVisible(bot.x, bot.y)) {
+          this.spawnPopup(bot.x, bot.y - 32, 'Running to hospital', '#FCA5A5');
+        }
+      }
+
+      if (bot.seekingHospitalId) {
+        const targetHosp =
+          HOSPITALS.find((h) => h.id === bot.seekingHospitalId) ??
+          this.findNearestHospital(bot.x, bot.y);
+        const hdx = targetHosp.x - bot.x;
+        const hdy = targetHosp.y - bot.y;
+        const hdist = Math.hypot(hdx, hdy);
+
+        if (hdist > targetHosp.radius - 10) {
+          // Run smoothly toward hospital pad, sliding perpendicular around building corners if blocked
+          const ux = hdx / (hdist || 1);
+          const uy = hdy / (hdist || 1);
+          let rx = ux;
+          let ry = uy;
+          if (bot.hospitalSlideTimer > 0) {
+            rx = ux * 0.35 - uy * bot.strafeDir * 0.94;
+            ry = uy * 0.35 + ux * bot.strafeDir * 0.94;
+            const rlen = Math.hypot(rx, ry) || 1;
+            rx /= rlen;
+            ry /= rlen;
+          }
+          const runSpd = 138;
+          bot.x += rx * runSpd * dt;
+          bot.y += ry * runSpd * dt;
+          bot.angle = Math.atan2(ry, rx);
+          const col = resolveCircleBuildingCollisions(bot.x, bot.y, 13);
+          bot.x = col.x;
+          bot.y = col.y;
+          if (col.collided) {
+            if (bot.hospitalSlideTimer <= 0) {
+              bot.strafeDir = Math.random() < 0.5 ? 1 : -1;
+            }
+            bot.hospitalSlideTimer = 0.65;
+          }
+        } else {
+          // On the hospital pad: heal strictly slower than real players (18s for 0→100% vs player 6s Fast / 12s Basic)
+          const BOT_FULL_HEAL_SEC = 18.0;
+          if (bot.hospitalPauseTimer <= 0) {
+            bot.isHealingAtHospital = true;
+            bot.health = Math.min(bot.maxHealth, bot.health + (bot.maxHealth / BOT_FULL_HEAL_SEC) * dt);
+          }
+          if (bot.health >= bot.maxHealth - 0.1) {
+            bot.health = bot.maxHealth;
+            bot.seekingHospitalId = null;
+            bot.hasRetreated = false;
+            bot.hospitalPauseTimer = 0;
+            bot.hospitalSlideTimer = 0;
+            bot.isHealingAtHospital = false;
+            if (this.isWorldPointVisible(bot.x, bot.y)) {
+              this.spawnPopup(bot.x, bot.y - 32, 'Healed', '#34D399');
+            }
+          }
         }
         continue;
       }
@@ -3779,7 +3887,16 @@ export class SunlineEngine {
     for (const bot of this.bots) {
       if (bot.respawnTimer > 0) continue;
 
-      if (bot.hostile) {
+      if (bot.isHealingAtHospital) {
+        const healPulse = 0.5 + 0.5 * Math.sin(this.timeSec * 6);
+        ctx.save();
+        ctx.strokeStyle = `rgba(52, 211, 153, ${0.5 + healPulse * 0.45})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(bot.x, bot.y, 19 + healPulse * 3, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      } else if (bot.hostile) {
         const ringPulse = 0.5 + 0.5 * Math.sin(this.timeSec * 8);
         ctx.save();
         ctx.strokeStyle = `rgba(239, 68, 68, ${0.45 + ringPulse * 0.45})`;
@@ -3828,8 +3945,20 @@ export class SunlineEngine {
         const hpRatio = Math.max(0, Math.min(1, bot.health / bot.maxHealth));
         ctx.fillStyle = 'rgba(0, 0, 0, 0.78)';
         ctx.fillRect(-bw / 2, -21, bw, 4);
-        ctx.fillStyle = hpRatio > 0.6 ? '#34D399' : hpRatio > 0.3 ? '#F59E0B' : '#EF4444';
+        ctx.fillStyle = bot.isHealingAtHospital
+          ? '#34D399'
+          : hpRatio > 0.6
+          ? '#34D399'
+          : hpRatio > 0.3
+          ? '#F59E0B'
+          : '#EF4444';
         ctx.fillRect(-bw / 2, -21, bw * hpRatio, 4);
+        if (bot.isHealingAtHospital) {
+          ctx.fillStyle = '#34D399';
+          ctx.font = '800 11px Manrope, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.fillText('+', bw / 2 + 3, -16);
+        }
       }
       ctx.restore();
     }

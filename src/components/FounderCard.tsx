@@ -72,6 +72,33 @@ export function FounderCard({ ownerName, license }: FounderCardProps) {
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, width, height);
 
+      // Blurred diagonal "SUNLINE CITY" gaming watermark running left-to-right across background
+      ctx.save();
+      ctx.translate(width / 2, height / 2);
+      ctx.rotate(-0.24);
+      try {
+        ctx.filter = 'blur(3px)';
+      } catch {
+        // Older browsers ignore ctx.filter gracefully
+      }
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'italic 800 124px "Barlow Condensed", "Impact", "Manrope", sans-serif';
+      ctx.fillStyle = 'rgba(243, 223, 154, 0.05)';
+      ctx.fillText('SUNLINE CITY', -40, -185);
+      ctx.fillText('SUNLINE CITY', 40, 185);
+      ctx.fillStyle = 'rgba(243, 223, 154, 0.13)';
+      ctx.strokeStyle = 'rgba(212, 175, 55, 0.18)';
+      ctx.lineWidth = 2;
+      ctx.fillText('SUNLINE CITY', 0, 0);
+      ctx.strokeText('SUNLINE CITY', 0, 0);
+      try {
+        ctx.filter = 'none';
+      } catch {
+        // Ignore
+      }
+      ctx.restore();
+
       // Outer brushed gold frame
       const borderGrad = ctx.createLinearGradient(0, 0, width, height);
       borderGrad.addColorStop(0, '#F3DF9A');
@@ -141,7 +168,7 @@ export function FounderCard({ ownerName, license }: FounderCardProps) {
 
       ctx.fillStyle = '#D4AF37';
       ctx.font = '500 22px "Manrope", sans-serif';
-      ctx.fillText('Exclusive Ownership · Obsidian Gold & Champagne Finishes', 82, 382);
+      ctx.fillText('All Sunline Browser Games · Gold VIP & Exclusive Finishes', 82, 382);
 
       // Footer metadata grid
       const metaY = 496;
@@ -177,6 +204,23 @@ export function FounderCard({ ownerName, license }: FounderCardProps) {
         aria-hidden="true"
         className="pointer-events-none absolute -right-16 -top-16 h-60 w-60 rounded-full bg-[#D4AF37]/15 blur-3xl"
       />
+      {/* Blurred diagonal gaming-style SUNLINE CITY watermark running left-to-right */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none select-none absolute inset-0 overflow-hidden flex items-center justify-center"
+      >
+        <div className="-rotate-[14deg] flex flex-col items-center justify-center gap-6 whitespace-nowrap">
+          <span className="font-display font-extrabold italic uppercase text-5xl sm:text-7xl tracking-[0.16em] text-[#F3DF9A]/[0.05] blur-[2.5px] -translate-x-8">
+            SUNLINE CITY
+          </span>
+          <span className="font-display font-extrabold italic uppercase text-6xl sm:text-8xl tracking-[0.18em] text-[#F3DF9A]/[0.12] blur-[1.5px] drop-shadow-[0_0_24px_rgba(212,175,55,0.28)]">
+            SUNLINE CITY
+          </span>
+          <span className="font-display font-extrabold italic uppercase text-5xl sm:text-7xl tracking-[0.16em] text-[#F3DF9A]/[0.05] blur-[2.5px] translate-x-8">
+            SUNLINE CITY
+          </span>
+        </div>
+      </div>
       <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="space-y-4 min-w-0">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
