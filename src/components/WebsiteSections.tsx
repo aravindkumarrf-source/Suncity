@@ -1,19 +1,19 @@
 import { useEffect, useState, type ChangeEvent } from 'react';
 import {
+  ArrowRight,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Crown,
   Gamepad2,
   Globe,
-  Keyboard,
+  Info,
   Lock,
   Mail,
-  Map,
   Play,
   RefreshCw,
   Search,
-  Smartphone,
   Upload,
   Users,
   X,
@@ -44,10 +44,9 @@ import {
   type RunSessionRecord,
   type SaleOrder,
   type StoreUpiConfig,
-  type TaskProgressStats,
   type VehicleId,
 } from '../game/types';
-import type { GamepadDiagnostics } from '../game/inputManager';
+import type { InfoPageKey } from './InfoPages';
 import type { LegalPageKey } from './LegalModal';
 import { FounderCard } from './FounderCard';
 
@@ -157,11 +156,8 @@ interface WebsiteSectionsProps {
   onOpenPurchase: (plan?: LicenseEdition) => void;
   onLaunchGame: (enableVirtualJoystick?: boolean) => void;
   onStartFreePlay: () => void;
-  getDiagnostics: () => GamepadDiagnostics;
-  onDeadzoneChange: (dz: number) => void;
-  taskStats: TaskProgressStats;
   claimedTaskIds: string[];
-  onClaimTask: (taskId: string) => void;
+  onOpenInfoPage: (page: InfoPageKey) => void;
   onOpenLegal: (page: LegalPageKey) => void;
 }
 
@@ -214,20 +210,10 @@ export function WebsiteSections({
   onOpenPurchase,
   onLaunchGame,
   onStartFreePlay,
-  getDiagnostics,
-  onDeadzoneChange,
-  taskStats,
   claimedTaskIds,
-  onClaimTask,
+  onOpenInfoPage,
   onOpenLegal,
 }: WebsiteSectionsProps) {
-  const [diag, setDiag] = useState<GamepadDiagnostics>({
-    connected: false,
-    name: '',
-    axes: [0, 0, 0, 0],
-    pressedButtons: [],
-  });
-  const [deadzone, setDeadzone] = useState(0.16);
   const [upiIdInput, setUpiIdInput] = useState(upiConfig?.upiId ?? '');
   const [payeeNameInput, setPayeeNameInput] = useState(upiConfig?.payeeName ?? 'Sunline City');
   const [upiNoteInput, setUpiNoteInput] = useState(upiConfig?.note ?? '');
@@ -257,13 +243,6 @@ export function WebsiteSections({
       setQrLocalError(err instanceof Error ? err.message : 'Could not load QR image.');
     }
   };
-
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setDiag(getDiagnostics());
-    }, 120);
-    return () => window.clearInterval(timer);
-  }, [getDiagnostics]);
 
   const activeCash = profile ? profile.cash : localCash;
   const activeSpec = VEHICLE_SPECS[selectedVehicle];
@@ -314,7 +293,7 @@ export function WebsiteSections({
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
               {isSignedIn ? (
                 <>
-                  Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> for ₹{GAME_PRICE_INR} one-time lifetime ownership. Confirmation within 3 minutes via UPI.
+                  Start with our <span className="text-[#F1F5F9] font-medium">Monthly Subscription</span> for ₹{GAME_TRIAL_PRICE_INR}/month (30 days, manual UPI renewal), or claim the <span className="text-[#F3DF9A] font-medium">Founders Edition</span> All-Access Studio Pass for ₹{GAME_PRICE_INR} one-time — unlock Sunline City plus every future Sunline brand browser game on the same Gmail ID. Confirmation within 3 minutes via UPI.
                 </>
               ) : (
                 <>Sign in with your Gmail account to view membership options and enter Sunline City online.</>
@@ -347,75 +326,6 @@ export function WebsiteSections({
             />
           </div>
         )}
-
-        {/* Eye-catching Multiplayer Open World Game Showcase */}
-        <div className="relative rounded-xl overflow-hidden mb-10 border border-[#D4AF37]/45 bg-gradient-to-br from-[#1C212C] via-[#141821] to-[#0E1218] shadow-[0_20px_50px_-20px_rgba(232,93,42,0.32)]">
-          {/* Bold Top Accent Strip */}
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#E85D2A] via-[#F3DF9A] to-[#34D399]" />
-
-          <div className="p-6 sm:p-8 space-y-6">
-            <div className="max-w-3xl space-y-2">
-              <div className="text-xs font-mono-num font-semibold uppercase tracking-[0.2em] text-[#E85D2A]">
-                Quick Guide · Read in 5 Seconds
-              </div>
-              <h3 className="font-display text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.02]">
-                What is <span className="text-[#F3DF9A]">Multiplayer Open World Game</span>?
-              </h3>
-              <p className="text-base sm:text-lg text-[#E2E8F0] leading-relaxed pt-1">
-                Play live with <strong className="text-white">real people</strong> inside <strong className="text-[#F3DF9A]">one huge free-roam city</strong> — drive anywhere, pull off heists, and outrun police chases right in your browser.
-              </p>
-            </div>
-
-            <div className="grid sm:grid-cols-3 gap-4">
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#E85D2A]/40 p-5 space-y-3">
-                <div className="w-11 h-11 rounded-lg bg-[#E85D2A]/20 border border-[#E85D2A]/50 flex items-center justify-center">
-                  <Users className="w-5 h-5 text-[#FF8A5B]" />
-                </div>
-                <div>
-                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-white leading-none">
-                    Real Players
-                  </div>
-                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
-                    Share the city live with <strong className="text-white">other humans</strong> — not just computer bots.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#D4AF37]/45 p-5 space-y-3">
-                <div className="w-11 h-11 rounded-lg bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center">
-                  <Map className="w-5 h-5 text-[#F6E2A2]" />
-                </div>
-                <div>
-                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-[#F6E2A2] leading-none">
-                    Go Anywhere
-                  </div>
-                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
-                    Roam <strong className="text-white">all 4 city districts</strong> freely or race the <strong className="text-white">2-lap Grand Circuit</strong>.
-                  </p>
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-[#0B0F14]/80 border border-[#34D399]/40 p-5 space-y-3">
-                <div className="w-11 h-11 rounded-lg bg-[#34D399]/20 border border-[#34D399]/50 flex items-center justify-center">
-                  <Gamepad2 className="w-5 h-5 text-[#6EE7B7]" />
-                </div>
-                <div>
-                  <div className="font-display text-2xl font-extrabold uppercase tracking-wide text-white leading-none">
-                    Any Device
-                  </div>
-                  <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
-                    No download needed — <strong className="text-white">keyboard, controller, or dual-stick touch</strong>.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-lg bg-[#7F1D1D]/25 border border-[#EF4444]/35 px-4 py-3 text-xs sm:text-sm text-[#FECACA] leading-relaxed">
-              <strong className="text-white uppercase tracking-wide text-xs font-extrabold mr-1.5">Combat Rule:</strong>
-              When players fight or shoot each other, you get <strong className="text-white">{DAILY_TAKEDOWN_LIMIT} takedowns per day</strong>. Once all {DAILY_TAKEDOWN_LIMIT} are used today, you can play again the next day.
-            </div>
-          </div>
-        </div>
 
         {/* Daily 30-Minute Free Play Section (Always Available 24/7) & Website Details */}
         <div
@@ -670,15 +580,18 @@ export function WebsiteSections({
                 <div>
                   <div className="inline-flex items-center gap-1 text-[11px] font-mono-num uppercase tracking-wider text-[#F3DF9A]">
                     <Crown className="w-3 h-3 text-[#D4AF37]" />
-                    Signature Ownership
+                    All-Access Studio Pass
                   </div>
                   <h3 className="font-display text-3xl font-bold text-[#F8FAFC]">Founders Edition</h3>
                 </div>
                 <div className="text-right shrink-0">
                   <span className="font-mono-num text-3xl font-semibold text-[#F3DF9A]">₹{GAME_PRICE_INR}</span>
-                  <div className="text-[11px] text-[#D4AF37]">One-time · {DAILY_TAKEDOWN_LIMIT} takedowns/day</div>
+                  <div className="text-[11px] text-[#D4AF37]">One-time · Price rises with new games</div>
                 </div>
               </div>
+              <p className="text-xs text-[#F3DF9A]/90 bg-[#D4AF37]/10 border border-[#D4AF37]/25 rounded-md px-3 py-2 leading-relaxed">
+                <strong>1 game live today</strong> (Sunline City) + all upcoming Sunline brand browser games included automatically on the same Gmail ID as they launch.
+              </p>
               <ul className="space-y-2.5 text-sm text-[#E2E8F0]">
                 {FULL_GAME_PERKS.map((perk) => (
                   <li key={perk} className="flex items-start gap-2.5">
@@ -1174,105 +1087,80 @@ export function WebsiteSections({
         )}
       </section>
 
-      {/* Section 1: City Tasks & Rewards */}
-      <section id="tasks" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
-          <div>
-            <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              01. City Tasks
-            </h2>
-            <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
-              Complete open-world challenges while driving Sunline City to claim bonus cash, leaderboard score, and street respect.
-            </p>
-          </div>
-          <div className="text-right shrink-0">
-            <div className="text-xs text-[#9AA7B8]">Tasks Completed</div>
-            <div className="font-mono-num text-2xl font-semibold text-[#E5A93B]">
-              {claimedTaskIds.length}/{GAME_TASKS.length}
-            </div>
-          </div>
-        </div>
-
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5 items-stretch">
-          {GAME_TASKS.map((task) => {
-            const value = taskStats[task.metric];
-            const clamped = Math.min(value, task.target);
-            const pct = Math.max(0, Math.min(100, (clamped / task.target) * 100));
-            const claimed = claimedTaskIds.includes(task.id);
-            const ready = !claimed && value >= task.target;
-
-            return (
-              <div
-                key={task.id}
-                className={`bg-[#121821] border rounded-lg p-5 flex flex-col justify-between gap-4 ${
-                  ready ? 'border-[#34D399]/60' : 'border-white/10'
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <h3 className="font-display text-2xl font-bold text-[#F1F5F9]">{task.title}</h3>
-                    <span
-                      className={`font-mono-num text-xs font-semibold shrink-0 ${
-                        claimed ? 'text-[#34D399]' : ready ? 'text-[#E5A93B]' : 'text-[#9AA7B8]'
-                      }`}
-                    >
-                      {claimed
-                        ? 'Claimed'
-                        : `${clamped.toLocaleString()}/${task.target.toLocaleString()}`}
-                    </span>
-                  </div>
-                  <p className="text-sm text-[#9AA7B8] leading-relaxed">{task.description}</p>
-                  <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full transition-all duration-200 ${
-                        claimed || ready ? 'bg-[#34D399]' : 'bg-[#E5A93B]'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="text-xs font-mono-num text-[#CBD5E1] flex items-center gap-2">
-                    <span className="text-[#34D399]">+${task.rewardCash.toLocaleString()}</span>
-                    <span aria-hidden="true" className="text-[#64748B]">·</span>
-                    <span>+{task.rewardScore} score</span>
-                    <span aria-hidden="true" className="text-[#64748B]">·</span>
-                    <span>+{task.rewardRespect} rep</span>
-                  </div>
-                </div>
-
-                {claimed ? (
-                  <div className="w-full py-2.5 text-center text-xs font-semibold text-[#34D399] border border-[#34D399]/35 rounded-md flex items-center justify-center gap-1.5">
-                    <Check className="w-3.5 h-3.5" />
-                    Reward Claimed
-                  </div>
-                ) : ready ? (
-                  <button
-                    type="button"
-                    onClick={() => onClaimTask(task.id)}
-                    className="w-full py-2.5 bg-[#34D399] hover:bg-[#4ADE80] text-[#0B0F14] text-xs font-semibold rounded-md transition-colors whitespace-nowrap"
-                  >
-                    Claim +${task.rewardCash.toLocaleString()}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => onLaunchGame(false)}
-                    className="w-full py-2.5 bg-[#18212D] hover:bg-[#233041] border border-white/10 text-[#E2E8F0] text-xs font-medium rounded-md transition-colors whitespace-nowrap"
-                  >
-                    Play to Progress
-                  </button>
-                )}
+      {/* Quick links to dedicated Game Guide, City Tasks & Controls pages */}
+      <section className="max-w-6xl mx-auto px-6 py-12 border-t border-white/8">
+        <div className="grid md:grid-cols-3 gap-4">
+          <button
+            type="button"
+            onClick={() => onOpenInfoPage('guide')}
+            className="group text-left bg-[#121821] hover:bg-[#18212D] border border-white/10 hover:border-[#E85D2A]/45 rounded-lg p-5 flex items-center justify-between gap-4 transition-colors"
+          >
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-11 h-11 rounded-lg bg-[#E85D2A]/15 border border-[#E85D2A]/35 flex items-center justify-center shrink-0">
+                <Info className="w-5 h-5 text-[#FF8A5B]" />
               </div>
-            );
-          })}
+              <div className="min-w-0">
+                <div className="font-display text-2xl font-bold text-[#F1F5F9] leading-tight">
+                  Game Guide
+                </div>
+                <div className="text-xs sm:text-sm text-[#9AA7B8] mt-0.5 truncate">
+                  What is Multiplayer Open World Game?
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-[#9AA7B8] group-hover:text-[#FF8A5B] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenInfoPage('tasks')}
+            className="group text-left bg-[#121821] hover:bg-[#18212D] border border-white/10 hover:border-[#E5A93B]/45 rounded-lg p-5 flex items-center justify-between gap-4 transition-colors"
+          >
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-11 h-11 rounded-lg bg-[#E5A93B]/15 border border-[#E5A93B]/35 flex items-center justify-center shrink-0">
+                <ClipboardList className="w-5 h-5 text-[#F6E2A2]" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-2xl font-bold text-[#F1F5F9] leading-tight">
+                  City Tasks
+                </div>
+                <div className="text-xs sm:text-sm text-[#9AA7B8] mt-0.5 truncate">
+                  {claimedTaskIds.length}/{GAME_TASKS.length} completed · Challenges &amp; rewards
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-[#9AA7B8] group-hover:text-[#F6E2A2] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onOpenInfoPage('controls')}
+            className="group text-left bg-[#121821] hover:bg-[#18212D] border border-white/10 hover:border-[#34D399]/45 rounded-lg p-5 flex items-center justify-between gap-4 transition-colors"
+          >
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="w-11 h-11 rounded-lg bg-[#34D399]/15 border border-[#34D399]/35 flex items-center justify-center shrink-0">
+                <Gamepad2 className="w-5 h-5 text-[#6EE7B7]" />
+              </div>
+              <div className="min-w-0">
+                <div className="font-display text-2xl font-bold text-[#F1F5F9] leading-tight">
+                  Controls
+                </div>
+                <div className="text-xs sm:text-sm text-[#9AA7B8] mt-0.5 truncate">
+                  Keyboard, joystick &amp; touch sticks
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-5 h-5 text-[#9AA7B8] group-hover:text-[#6EE7B7] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
         </div>
       </section>
 
-      {/* Section 2: Garage & Vehicle Customizer */}
+      {/* Section 1: Garage & Vehicle Customizer */}
       <section id="garage" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
             <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              02. Coastal Garage
+              01. Coastal Garage
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-xl">
               Unlock rides with banked heist cash and pick your custom coat. Signed-in Google profiles sync your garage across every session.
@@ -1479,156 +1367,11 @@ export function WebsiteSections({
         </div>
       </section>
 
-      {/* Section 3: Controls & Joystick Support Lab */}
-      <section id="controls" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
-        <div className="mb-10">
-          <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-            03. Keyboard &amp; Joystick Controls
-          </h2>
-          <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
-            Switch effortlessly mid-chase between keyboard, any USB or Bluetooth game controller (Xbox, PlayStation, generic HID), or the built-in on-screen analog thumbstick.
-          </p>
-        </div>
-
-        <div className="grid md:grid-cols-3 gap-6">
-          {/* Keyboard */}
-          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-[#F1F5F9]">
-              <Keyboard className="w-5 h-5 text-[#E85D2A]" />
-              <h3 className="font-display text-2xl font-bold">Keyboard</h3>
-            </div>
-            <dl className="space-y-2.5 text-sm">
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Drive / Walk</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">W A S D / Arrows</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Drift / Handbrake</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Space</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Nitro Boost</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Shift</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">E or F</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Mouse + Click / J</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#9AA7B8]">Hand Fight (Punch)</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Q or H</dd>
-              </div>
-            </dl>
-          </div>
-
-          {/* USB / Bluetooth Joystick */}
-          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 space-y-4">
-            <div className="flex items-center gap-2.5 text-[#F1F5F9]">
-              <Gamepad2 className="w-5 h-5 text-[#E5A93B]" />
-              <h3 className="font-display text-2xl font-bold">USB &amp; Bluetooth Joystick</h3>
-            </div>
-            <dl className="space-y-2.5 text-sm">
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Steer / Move</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Left Stick / D-Pad</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Gas / Reverse</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">RT / LT Triggers</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Drift / Boost</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">A (×) / Y (△)</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Enter / Exit Car</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">B (○)</dd>
-              </div>
-              <div className="flex justify-between border-b border-white/6 pb-2">
-                <dt className="text-[#9AA7B8]">Aim &amp; Fire</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">Right Stick (360°) + X / RB</dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[#9AA7B8]">Hand Fight (Punch)</dt>
-                <dd className="font-mono-num text-[#F1F5F9]">R3 (Stick Click)</dd>
-              </div>
-            </dl>
-          </div>
-
-          {/* Virtual On-Screen Joystick */}
-          <div className="bg-[#121821] border border-white/10 rounded-lg p-6 flex flex-col justify-between gap-4">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2.5 text-[#F1F5F9]">
-                <Smartphone className="w-5 h-5 text-[#34D399]" />
-                <h3 className="font-display text-2xl font-bold">On-Screen Dual Sticks</h3>
-              </div>
-              <p className="text-sm text-[#9AA7B8] leading-relaxed">
-                Separate left <strong className="text-[#F1F5F9]">MOVE</strong> stick and right <strong className="text-[#FF8A5B]">AIM &amp; FIRE</strong> stick — drag 360° to rotate and shoot with a live laser sight, plus a dedicated <strong className="text-[#FDE047]">Punch</strong> button for hand fighting and Gas, Rev, Drift, Boost &amp; Enter.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onLaunchGame(true)}
-              className="w-full py-2.5 bg-[#18212D] hover:bg-[#243245] border border-white/12 text-[#F1F5F9] text-sm font-semibold rounded-md transition-colors whitespace-nowrap"
-            >
-              Launch with Dual-Stick Controls
-            </button>
-          </div>
-        </div>
-
-        {/* Live Gamepad Diagnostics Strip */}
-        <div className="mt-6 bg-[#121821] border border-white/10 rounded-lg p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="space-y-1 min-w-0">
-            <div className="text-xs text-[#9AA7B8]">Controller Status</div>
-            <div className="text-sm font-semibold text-[#F1F5F9] truncate">
-              {diag.connected
-                ? `Connected: ${diag.name}`
-                : 'No USB or Bluetooth controller detected — press any button to wake'}
-            </div>
-            {diag.connected && diag.pressedButtons.length > 0 && (
-              <div className="text-xs font-mono-num text-[#E5A93B]">
-                Active buttons: {diag.pressedButtons.join(', ')}
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-6 shrink-0">
-            <div className="flex items-center gap-4 text-xs font-mono-num text-[#9AA7B8]">
-              <span>LX {diag.axes[0]?.toFixed(2) ?? '0.00'}</span>
-              <span>LY {diag.axes[1]?.toFixed(2) ?? '0.00'}</span>
-              <span>RX {diag.axes[2]?.toFixed(2) ?? '0.00'}</span>
-              <span>RY {diag.axes[3]?.toFixed(2) ?? '0.00'}</span>
-            </div>
-            <label className="flex items-center gap-3 text-xs text-[#9AA7B8]">
-              <span className="whitespace-nowrap">Stick Deadzone</span>
-              <input
-                type="range"
-                min={0.05}
-                max={0.35}
-                step={0.01}
-                value={deadzone}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  setDeadzone(v);
-                  onDeadzoneChange(v);
-                }}
-                className="accent-[#E85D2A] w-24"
-              />
-              <span className="font-mono-num text-[#F1F5F9] w-8">{Math.round(deadzone * 100)}%</span>
-            </label>
-          </div>
-        </div>
-      </section>
-
-      {/* Section 4: Districts & Heists */}
+      {/* Section 2: Districts & Heists */}
       <section id="districts" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
         <div className="mb-10">
           <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-            04. Four Districts, One Live City
+            02. Four Districts, One Live City
           </h2>
           <p className="text-sm sm:text-base text-[#9AA7B8] mt-2 max-w-2xl">
             Every player connects to the same real-time Sunline lobby. Pick up vault hauls across Oceanfront Strip, Downtown Plaza, Palm Park, and Harbor Docks, then outrun the pursuit to safe drop zones.
@@ -1676,12 +1419,12 @@ export function WebsiteSections({
         </div>
       </section>
 
-      {/* Section 5: Global Leaderboard & Run History */}
+      {/* Section 3: Global Leaderboard & Run History */}
       <section id="leaderboard" className="max-w-6xl mx-auto px-6 py-20 border-t border-white/8">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
           <div>
             <h2 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-balance">
-              05. Global Leaderboard
+              03. Global Leaderboard
             </h2>
             <p className="text-sm sm:text-base text-[#9AA7B8] mt-2">
               Top drivers persisted in the cloud via Google Sign-In.
@@ -1823,9 +1566,37 @@ export function WebsiteSections({
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <span>Sunline City Online · Independent Browser Game</span>
           <div className="flex flex-wrap items-center justify-center gap-5">
-            <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors">Tasks</a>
+            <a
+              href="/guide"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenInfoPage('guide');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Guide
+            </a>
+            <a
+              href="/tasks"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenInfoPage('tasks');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Tasks
+            </a>
             <a href="#garage" className="hover:text-[#F1F5F9] transition-colors">Garage</a>
-            <a href="#controls" className="hover:text-[#F1F5F9] transition-colors">Controls</a>
+            <a
+              href="/controls"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenInfoPage('controls');
+              }}
+              className="hover:text-[#F1F5F9] transition-colors"
+            >
+              Controls
+            </a>
             <a href="#districts" className="hover:text-[#F1F5F9] transition-colors">Districts</a>
             <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors">Leaderboard</a>
           </div>

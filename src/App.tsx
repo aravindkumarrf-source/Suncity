@@ -18,6 +18,7 @@ import {
   type OwnerRegisteredPlayer,
   fetchRecentApprovals,
   fetchStoreUpiConfig,
+  isTransientFirestoreOfflineError,
   lockPlayerIdentity,
   markPlayerLetterRead,
   recordGameSession,
@@ -76,6 +77,7 @@ import { GameHud } from './components/GameHud';
 import { PurchaseModal } from './components/PurchaseModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { WebsiteSections } from './components/WebsiteSections';
+import { InfoPages, type InfoPageKey } from './components/InfoPages';
 import { trackPurchaseSubmitted } from './utils/analytics';
 
 const IMG_HERO = '/src/assets/images/sunline_hero_backdrop_1797870176184.jpg';
@@ -240,18 +242,32 @@ function MainApp() {
     }
     return null;
   });
+  const [infoPage, setInfoPage] = useState<InfoPageKey | null>(() => {
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (p === '/guide' || p === '/tasks' || p === '/controls') {
+      return p.slice(1) as InfoPageKey;
+    }
+    return null;
+  });
 
   useEffect(() => {
     const onPopState = () => {
       const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
       if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
         setLegalPage(p.slice(1) as LegalPageKey);
+        setInfoPage(null);
+        setPurchaseOpen(false);
+      } else if (p === '/guide' || p === '/tasks' || p === '/controls') {
+        setInfoPage(p.slice(1) as InfoPageKey);
+        setLegalPage(null);
         setPurchaseOpen(false);
       } else if (p === '/checkout' || p === '/buy') {
         setLegalPage(null);
+        setInfoPage(null);
         setPurchaseOpen(true);
       } else {
         setLegalPage(null);
+        setInfoPage(null);
         setPurchaseOpen(false);
       }
     };
@@ -260,6 +276,7 @@ function MainApp() {
   }, []);
 
   const handleOpenLegal = useCallback((page: LegalPageKey) => {
+    setInfoPage(null);
     setLegalPage(page);
     if (window.location.pathname !== `/${page}`) {
       window.history.pushState({ legal: page }, '', `/${page}`);
@@ -270,6 +287,22 @@ function MainApp() {
     setLegalPage(null);
     const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
     if (p === '/privacy' || p === '/terms' || p === '/refund' || p === '/contact') {
+      window.history.pushState({}, '', '/');
+    }
+  }, []);
+
+  const handleOpenInfoPage = useCallback((page: InfoPageKey) => {
+    setLegalPage(null);
+    setInfoPage(page);
+    if (window.location.pathname !== `/${page}`) {
+      window.history.pushState({ info: page }, '', `/${page}`);
+    }
+  }, []);
+
+  const handleCloseInfoPage = useCallback(() => {
+    setInfoPage(null);
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+    if (p === '/guide' || p === '/tasks' || p === '/controls') {
       window.history.pushState({}, '', '/');
     }
   }, []);
@@ -587,50 +620,82 @@ function MainApp() {
   // Auth state observer
   useEffect(() => {
     void loadUpiConfig();
+    let cancelled = false;
+    let offlineRetryTimer: number | null = null;
+
+    const loadSignedInAccount = async (nextUser: User, isRetry = false) => {
+      setLicenseLoading(true);
+      try {
+        const serverToday = await syncServerClock();
+        const [p, lic, fp, td] = await Promise.all([
+          ensurePlayerProfile(nextUser),
+          fetchGameLicense(nextUser.uid),
+          fetchDailyFreePlay(nextUser.uid, serverToday),
+          fetchDailyTakedowns(nextUser.uid, serverToday),
+        ]);
+        if (cancelled) return;
+        setProfile(p);
+        setLicense(resolveOwnerFounderLicense(nextUser, lic));
+        freePlayDateRef.current = fp.dateKey;
+        freePlayUsedRef.current = fp.usedSec;
+        lastSyncedFreePlayRef.current = fp.usedSec;
+        setFreePlayUsedSec(fp.usedSec);
+        setFreePlayLoaded(true);
+        dailyDateRef.current = td.dateKey;
+        dailyTakedownsRef.current = td.count;
+        setDailyTakedownsUsed(td.count);
+        setAuthError('');
+        void loadSessions(nextUser.uid);
+        void loadLeaderboard();
+        void loadMyOrders(nextUser.uid);
+        void loadLetters(nextUser.uid);
+        if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
+          void loadOwnerOrders();
+          void loadOwnerPlayers();
+          void checkEmailDeliveryStatus().then((status) => setOwnerEmailConfigured(status));
+        } else {
+          setOwnerOrders([]);
+          setOwnerPlayers([]);
+          setOwnerTotalPlayers(0);
+          setOwnerEmailConfigured(null);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        const offline = isTransientFirestoreOfflineError(err);
+        if (offline) {
+          setAuthError('Connecting to server — waiting for a stable internet connection...');
+          if (!isRetry && navigator.onLine !== false) {
+            offlineRetryTimer = window.setTimeout(() => {
+              if (!cancelled && auth.currentUser?.uid === nextUser.uid) {
+                void loadSignedInAccount(nextUser, true);
+              }
+            }, 3000);
+          }
+        } else {
+          console.error('Failed to initialize player profile:', err);
+          setAuthError('Could not load your saved profile.');
+        }
+      } finally {
+        if (!cancelled) setLicenseLoading(false);
+      }
+    };
+
+    const handleOnline = () => {
+      if (auth.currentUser && !cancelled) {
+        void loadSignedInAccount(auth.currentUser, true);
+      }
+    };
+    window.addEventListener('online', handleOnline);
+
     const unsub = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
+      if (offlineRetryTimer !== null) {
+        window.clearTimeout(offlineRetryTimer);
+        offlineRetryTimer = null;
+      }
       if (nextUser) {
-        setLicenseLoading(true);
-        try {
-          const serverToday = await syncServerClock();
-          const [p, lic, fp, td] = await Promise.all([
-            ensurePlayerProfile(nextUser),
-            fetchGameLicense(nextUser.uid),
-            fetchDailyFreePlay(nextUser.uid, serverToday),
-            fetchDailyTakedowns(nextUser.uid, serverToday),
-          ]);
-          setProfile(p);
-          setLicense(resolveOwnerFounderLicense(nextUser, lic));
-          freePlayDateRef.current = fp.dateKey;
-          freePlayUsedRef.current = fp.usedSec;
-          lastSyncedFreePlayRef.current = fp.usedSec;
-          setFreePlayUsedSec(fp.usedSec);
-          setFreePlayLoaded(true);
-          dailyDateRef.current = td.dateKey;
-          dailyTakedownsRef.current = td.count;
-          setDailyTakedownsUsed(td.count);
-          setAuthError('');
-          void loadSessions(nextUser.uid);
-          void loadLeaderboard();
-          void loadMyOrders(nextUser.uid);
-          void loadLetters(nextUser.uid);
-          if (nextUser.email === SELLER_PAYOUT_EMAIL && nextUser.emailVerified) {
-            void loadOwnerOrders();
-            void loadOwnerPlayers();
-            void checkEmailDeliveryStatus().then((status) => setOwnerEmailConfigured(status));
-          } else {
-            setOwnerOrders([]);
-            setOwnerPlayers([]);
-            setOwnerTotalPlayers(0);
-            setOwnerEmailConfigured(null);
-          }
-        } catch (err) {
-          console.error('Failed to initialize player profile:', err);
-          setAuthError('Could not load your saved profile.');
-        } finally {
-          setLicenseLoading(false);
-        }
+        await loadSignedInAccount(nextUser);
       } else {
         setProfile(null);
         setLicense(null);
@@ -646,7 +711,14 @@ function MainApp() {
     });
     void loadLeaderboard();
     void loadRecentApprovals();
-    return unsub;
+    return () => {
+      cancelled = true;
+      window.removeEventListener('online', handleOnline);
+      if (offlineRetryTimer !== null) {
+        window.clearTimeout(offlineRetryTimer);
+      }
+      unsub();
+    };
   }, [loadLeaderboard, loadLetters, loadMyOrders, loadOwnerOrders, loadOwnerPlayers, loadRecentApprovals, loadSessions, loadUpiConfig, syncServerClock]);
 
   // Live 30-day monthly subscription countdown anchored to server purchasedAt timestamp
@@ -1371,15 +1443,30 @@ function MainApp() {
                     Buy Game
                   </a>
                 )}
-                <a href="#tasks" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleOpenInfoPage('guide')}
+                  className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0"
+                >
+                  Guide
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenInfoPage('tasks')}
+                  className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0"
+                >
                   Tasks
-                </a>
+                </button>
                 <a href="#garage" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
                   Garage
                 </a>
-                <a href="#controls" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleOpenInfoPage('controls')}
+                  className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0"
+                >
                   Controls
-                </a>
+                </button>
                 <a href="#leaderboard" className="hover:text-[#F1F5F9] transition-colors whitespace-nowrap shrink-0">
                   Leaderboard
                 </a>
@@ -1746,18 +1833,8 @@ function MainApp() {
             onOpenPurchase={handleOpenPurchase}
             onLaunchGame={handleLaunchGame}
             onStartFreePlay={handleStartFreePlay}
-            getDiagnostics={() =>
-              engineRef.current?.getDiagnostics() ?? {
-                connected: false,
-                name: '',
-                axes: [0, 0, 0, 0],
-                pressedButtons: [],
-              }
-            }
-            onDeadzoneChange={(dz) => engineRef.current?.input.setDeadzone(dz)}
-            taskStats={mergedTaskStats}
             claimedTaskIds={claimedTaskIds}
-            onClaimTask={handleClaimTask}
+            onOpenInfoPage={handleOpenInfoPage}
             onOpenLegal={handleOpenLegal}
           />
         </div>
@@ -1794,6 +1871,25 @@ function MainApp() {
         page={legalPage}
         onSelectPage={handleOpenLegal}
         onClose={handleCloseLegal}
+      />
+
+      <InfoPages
+        page={infoPage}
+        onSelectPage={handleOpenInfoPage}
+        onClose={handleCloseInfoPage}
+        taskStats={mergedTaskStats}
+        claimedTaskIds={claimedTaskIds}
+        onClaimTask={handleClaimTask}
+        onLaunchGame={handleLaunchGame}
+        getDiagnostics={() =>
+          engineRef.current?.getDiagnostics() ?? {
+            connected: false,
+            name: '',
+            axes: [0, 0, 0, 0],
+            pressedButtons: [],
+          }
+        }
+        onDeadzoneChange={(dz) => engineRef.current?.input.setDeadzone(dz)}
       />
 
       <LettersModal

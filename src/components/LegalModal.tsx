@@ -134,7 +134,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <h4 className="font-semibold text-[#F1F5F9]">Game Access Passes &amp; Pricing</h4>
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
                   <li><strong className="text-[#CBD5E1]">Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month):</strong> Grants 30 days of online access once verified (subject to the daily player-takedown limit below). Paid manually via UPI each month — no auto-debit or automatic recurring charges.</li>
-                  <li><strong className="text-[#CBD5E1]">Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}):</strong> One-time payment granting ongoing online access with no monthly fee across supported browsers and devices signed into your Google account (subject to the daily player-takedown limit below).</li>
+                  <li><strong className="text-[#CBD5E1]">Founders Edition All-Access Studio Pass (₹{GAME_PRICE_INR}):</strong> One-time payment tied permanently to your Google account granting ongoing access with no monthly fee to Sunline City (live today) plus future Sunline brand browser games we release as they launch (excludes separate paid native mobile/PC apps or third-party server products if ever offered independently; price may rise for new buyers as new games release; subject to the daily player-takedown limit below in Sunline City).</li>
                   <li>Payments are collected manually via UPI transfer and activated after the store owner verifies your submitted UTR reference ID — payment confirmation within 3 minutes (no hidden fees).</li>
                 </ul>
               </div>
@@ -173,7 +173,7 @@ export function LegalModal({ page, onSelectPage, onClose }: LegalModalProps) {
                 <ul className="list-disc pl-5 space-y-1 text-[#9AA7B8]">
                   <li><strong className="text-[#CBD5E1]">Duplicate or accidental payment:</strong> If you accidentally paid twice for the same pass, the extra amount will be refunded in full via UPI within 3–5 business days.</li>
                   <li><strong className="text-[#CBD5E1]">Unactivated or rejected order:</strong> If a verified payment cannot be activated on your account, we will either activate the pass manually or issue a full refund to the originating UPI handle.</li>
-                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve. The disclosed {DAILY_TAKEDOWN_LIMIT}-takedowns-per-day gameplay limit is a standard game rule and does not constitute a technical failure.</li>
+                  <li><strong className="text-[#CBD5E1]">Activated digital passes:</strong> Once a Monthly Subscription (₹{GAME_TRIAL_PRICE_INR}/month) or Founders Edition All-Access Studio Pass (₹{GAME_PRICE_INR}) is activated and used, it is generally non-refundable unless there is a confirmed technical failure preventing play that we cannot resolve. The disclosed {DAILY_TAKEDOWN_LIMIT}-takedowns-per-day gameplay limit is a standard game rule and does not constitute a technical failure.</li>
                 </ul>
               </div>
               <div className="space-y-1.5">

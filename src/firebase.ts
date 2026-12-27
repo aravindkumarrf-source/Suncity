@@ -70,7 +70,7 @@ function createFirestoreDb() {
     // connects immediately in sandboxed preview iframes, proxies, and mobile networks.
     const settings: FirestoreSettings & { useFetchStreams?: boolean } = {
       experimentalForceLongPolling: true,
-      experimentalLongPollingOptions: { timeoutSeconds: 15 },
+      experimentalLongPollingOptions: { timeoutSeconds: 30 },
       useFetchStreams: false,
       ignoreUndefinedProperties: true,
     };
@@ -157,6 +157,44 @@ async function testConnection() {
 }
 void testConnection();
 
+export function isTransientFirestoreOfflineError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '')
+      : '';
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'unavailable' ||
+    msg.includes('the client is offline') ||
+    msg.includes('Could not reach Cloud Firestore') ||
+    msg.includes('Failed to get document because the client is offline')
+  );
+}
+
+async function getDocWithRetry(ref: ReturnType<typeof doc>) {
+  const delaysMs = [0, 1500, 3000];
+  let lastError: unknown;
+  for (let i = 0; i < delaysMs.length; i += 1) {
+    if (delaysMs[i] > 0) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) break;
+      await new Promise((resolve) => setTimeout(resolve, delaysMs[i]));
+    }
+    try {
+      return await getDocFromServer(ref);
+    } catch (error) {
+      lastError = error;
+      if (!isTransientFirestoreOfflineError(error)) {
+        throw error;
+      }
+    }
+  }
+  try {
+    return await getDoc(ref);
+  } catch {
+    throw lastError;
+  }
+}
+
 // Blueprint validation constants
 const ID_RE = /^[a-zA-Z0-9_\-]+$/;
 const DATE_KEY_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
@@ -223,12 +261,7 @@ export async function ensurePlayerProfile(user: User): Promise<PlayerProfile> {
 
   let profile: PlayerProfile;
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(playerRef);
-    } catch {
-      snap = await getDoc(playerRef);
-    }
+    const snap = await getDocWithRetry(playerRef);
     if (snap.exists()) {
       const data = snap.data();
       profile = {
@@ -782,12 +815,7 @@ export async function fetchGameLicense(uid: string): Promise<GameLicense | null>
   const licensePath = `players/${uid}/private/license`;
   const licenseRef = doc(db, 'players', uid, 'private', 'license');
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(licenseRef);
-    } catch {
-      snap = await getDoc(licenseRef);
-    }
+    const snap = await getDocWithRetry(licenseRef);
     if (!snap.exists()) return null;
     const data = snap.data();
     const edition: LicenseEdition = data.edition === 'trial' ? 'trial' : 'full';
@@ -821,12 +849,7 @@ export async function fetchDailyFreePlay(
   const path = `players/${uid}/private/freePlay`;
   const ref = doc(db, 'players', uid, 'private', 'freePlay');
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(ref);
-    } catch {
-      snap = await getDoc(ref);
-    }
+    const snap = await getDocWithRetry(ref);
     if (!snap.exists()) {
       return { dateKey: serverDateKey, usedSec: 0 };
     }
@@ -910,12 +933,7 @@ export async function fetchDailyTakedowns(
   const path = `players/${uid}/private/takedowns`;
   const ref = doc(db, 'players', uid, 'private', 'takedowns');
   try {
-    let snap;
-    try {
-      snap = await getDocFromServer(ref);
-    } catch {
-      snap = await getDoc(ref);
-    }
+    const snap = await getDocWithRetry(ref);
     if (!snap.exists()) {
       return { dateKey: serverDateKey, count: 0 };
     }
@@ -1248,7 +1266,7 @@ export async function approveUpiOrder(order: SaleOrder): Promise<void> {
       '',
       isTrial
         ? 'You now have unlimited 24/7 access for the next 30 days. When your month ends, you can renew manually anytime via UPI — zero auto-debit.'
-        : 'Welcome to the Founding Owners club! Your Gold Founder Crest, membership card, and exclusive Obsidian Gold & Champagne Satin garage finishes are unlocked forever.',
+        : 'Welcome to the Founding Owners club! Your same Gmail ID now unlocks Sunline City plus every future Sunline brand browser game we release, along with your Gold Founder Crest, membership card, and exclusive gold/VIP cosmetics.',
       '',
       'Thank you for supporting Sunline City!',
       '— Sunline City Owner (aravindkumarrf@gmail.com)',

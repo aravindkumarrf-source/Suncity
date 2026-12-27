@@ -26,7 +26,7 @@ function buildPlanItem(edition: LicenseEdition) {
     item_id: isTrial ? 'sunline_monthly_pass' : 'sunline_founders_edition',
     item_name: isTrial
       ? 'Sunline City Monthly Subscription'
-      : 'Sunline City Founders Edition Lifetime Pass',
+      : 'Sunline City Founders Edition All-Access Studio Pass',
     price,
     quantity: 1,
   };

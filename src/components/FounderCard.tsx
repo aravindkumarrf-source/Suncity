@@ -214,7 +214,7 @@ export function FounderCard({ ownerName, license }: FounderCardProps) {
             <div className="col-span-2 sm:col-span-1">
               <div className="text-[#9AA7B8]">Edition Privileges</div>
               <div className="text-sm font-medium text-[#E5A93B] mt-0.5">
-                Gold Badge · Exclusive Paints
+                All Studio Browser Games · Gold VIP
               </div>
             </div>
           </div>

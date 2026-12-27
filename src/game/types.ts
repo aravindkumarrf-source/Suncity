@@ -262,10 +262,10 @@ export const TRIAL_PERKS: string[] = [
 ];
 
 export const FULL_GAME_PERKS: string[] = [
-  `Lifetime ownership across devices (no monthly fee; ${DAILY_TAKEDOWN_LIMIT} takedowns/day)`,
+  'All-Access Studio Pass: Sunline City (live now) + every future Sunline brand browser game on the same Gmail ID',
+  `Lifetime access across devices (no monthly fee; ${DAILY_TAKEDOWN_LIMIT} takedowns/day rule)`,
   'Numbered Black & Gold Membership Card (download & share)',
-  'Gold Founder Crest above your car & on the leaderboard',
-  'Exclusive Obsidian Gold & Champagne Satin garage finishes',
+  'Founders Badge, Gold Crest & exclusive gold/VIP cosmetics in current & future Sunline browser games',
 ];
 
 export type OrderSettlementStatus =

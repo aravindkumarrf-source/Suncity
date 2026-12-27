@@ -200,12 +200,12 @@ export function PurchaseModal({
             {!isSignedIn
               ? 'Please sign in with your Gmail account first to view membership options and play Sunline City.'
               : isFullOwned
-              ? 'Your Gmail account holds lifetime Founders Edition ownership.'
+              ? 'Your Gmail account holds Founders Edition — Sunline City plus all future Sunline brand browser games.'
               : isTrialExpired
-              ? `Your monthly pass has ended. Renew for ₹${GAME_TRIAL_PRICE_INR}/month or claim Founders Edition (₹${GAME_PRICE_INR}) for lifetime ownership.`
+              ? `Your monthly pass has ended. Renew for ₹${GAME_TRIAL_PRICE_INR}/month or claim Founders Edition (₹${GAME_PRICE_INR}) for all current & future Sunline browser games.`
               : isTrialOwned
-              ? `${formatPassRemaining(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR}/month subscription. Upgrade anytime to Founders Edition.`
-              : `Monthly Subscription (₹${GAME_TRIAL_PRICE_INR}/month) or Founders Edition Lifetime Ownership (₹${GAME_PRICE_INR}) via UPI.`}
+              ? `${formatPassRemaining(trialRemainingSec ?? 0)} remaining on your ₹${GAME_TRIAL_PRICE_INR}/month subscription. Upgrade anytime to Founders Edition (all Sunline browser games).`
+              : `Monthly Subscription (₹${GAME_TRIAL_PRICE_INR}/month) or Founders Edition All-Access Studio Pass (₹${GAME_PRICE_INR}) via UPI.`}
           </p>
         </div>
 
@@ -361,7 +361,7 @@ export function PurchaseModal({
                       ₹{GAME_PRICE_INR}
                     </span>
                   </div>
-                  <p className="text-xs text-[#9AA7B8] mt-1">Lifetime ownership · Gold Card &amp; Badge</p>
+                  <p className="text-xs text-[#9AA7B8] mt-1">All Sunline browser games · Same Gmail ID</p>
                 </button>
               </div>
 
