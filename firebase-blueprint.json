@@ -318,7 +318,7 @@
     },
     "GameLicense": {
       "title": "Game License",
-      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 30-day monthly subscription (Rs 13) or Founders Edition lifetime pass (Rs 791) of Sunline City.",
+      "description": "Owner-only purchase entitlement linking a Gmail/Google account to a 30-day monthly subscription (Rs 7) or Founders Edition lifetime pass (Rs 791) of Sunline City.",
       "type": "object",
       "properties": {
         "uid": {
@@ -341,7 +341,7 @@
         },
         "priceInr": {
           "type": "number",
-          "description": "Game price in Indian Rupees (13 for monthly subscription, 791 for full)."
+          "description": "Game price in Indian Rupees (7 for monthly subscription, 791 for full)."
         },
         "durationSec": {
           "type": "number",
@@ -426,7 +426,7 @@
     },
     "SaleOrder": {
       "title": "Sale Order",
-      "description": "Rs 13 monthly subscription or Rs 791 full-game manual UPI payment submission and verification ledger.",
+      "description": "Rs 7 monthly subscription or Rs 791 full-game manual UPI payment submission and verification ledger.",
       "type": "object",
       "properties": {
         "orderCode": {
@@ -462,7 +462,7 @@
         },
         "amountInr": {
           "type": "number",
-          "description": "Order total in INR (13 for monthly subscription, 791 for full)."
+          "description": "Order total in INR (7 for monthly subscription, 791 for full)."
         },
         "currency": {
           "type": "string",
@@ -591,7 +591,7 @@
         },
         "amountInr": {
           "type": "number",
-          "description": "Optional INR amount verified for purchase verification letters (13 or 791)."
+          "description": "Optional INR amount verified for purchase verification letters (7 or 791)."
         },
         "utr": {
           "type": "string",
