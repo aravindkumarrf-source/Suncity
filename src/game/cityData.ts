@@ -204,6 +204,38 @@ export const HOSPITALS: HospitalDef[] = [
   { id: 'hosp-docks', name: 'Harbor Trauma Bay', x: 2740, y: 1020, radius: 56 },
 ];
 
+export interface RaceCheckpoint {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  radius: number;
+}
+
+export const RACE_TRACK_NAME = 'Sunline Grand Circuit';
+export const RACE_LAPS = 2;
+export const RACE_GOLD_SEC = 80;    // 1:20 for 2 full laps (19,200 px) -> $5,000
+export const RACE_SILVER_SEC = 102; // 1:42 -> $3,000
+export const RACE_MAX_SEC = 150;    // 2:30 cutoff -> $1,500 Bronze
+export const RACE_COOLDOWN_SEC = 60;
+export const RACE_START = { x: 420, y: 1540, radius: 66 };
+
+// 12-checkpoint toll-free loop across Oceanfront -> Downtown -> Harbor -> Park -> Oceanfront (~9,600 px/lap)
+export const RACE_CHECKPOINTS: RaceCheckpoint[] = [
+  { id: 'cp-1', label: 'Oceanfront North', x: 420, y: 240, radius: 68 },
+  { id: 'cp-2', label: 'West Downtown', x: 1020, y: 240, radius: 68 },
+  { id: 'cp-3', label: 'Downtown Chicane', x: 1020, y: 760, radius: 68 },
+  { id: 'cp-4', label: 'Central Blvd', x: 2140, y: 760, radius: 68 },
+  { id: 'cp-5', label: 'North Plaza Turn', x: 2140, y: 240, radius: 68 },
+  { id: 'cp-6', label: 'Harbor Hairpin', x: 2740, y: 240, radius: 68 },
+  { id: 'cp-7', label: 'East Harbor Slip', x: 2740, y: 1280, radius: 68 },
+  { id: 'cp-8', label: 'Harbor Infield', x: 2140, y: 1280, radius: 68 },
+  { id: 'cp-9', label: 'South Docks Sweep', x: 2140, y: 2200, radius: 68 },
+  { id: 'cp-10', label: 'South Park Straight', x: 1020, y: 2200, radius: 68 },
+  { id: 'cp-11', label: 'Bayfront Corner', x: 420, y: 2200, radius: 68 },
+  { id: 'cp-finish', label: 'Start / Finish', x: RACE_START.x, y: RACE_START.y, radius: 72 },
+];
+
 export function isPointInWater(x: number, y: number, radius = 0): boolean {
   // Wooden pier is walkable/drivable over the ocean
   if (

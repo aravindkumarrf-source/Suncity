@@ -4,6 +4,14 @@ import {
   HEIST_POINTS,
   HOSPITALS,
   PIER_RECT,
+  RACE_CHECKPOINTS,
+  RACE_COOLDOWN_SEC,
+  RACE_GOLD_SEC,
+  RACE_LAPS,
+  RACE_MAX_SEC,
+  RACE_SILVER_SEC,
+  RACE_START,
+  RACE_TRACK_NAME,
   ROAD_WIDTH,
   ROAD_X,
   ROAD_Y,
@@ -326,6 +334,23 @@ export class SunlineEngine {
   private hospitalRatePerSec = 0;
   private hospitalStartMissingHp = 0;
   private hospitalNoticeTimer = 0;
+  // Street Race Track (2-lap Sunline Grand Circuit)
+  private raceActive = false;
+  private raceLap = 1;
+  private raceCpIndex = 0;
+  private raceElapsedSec = 0;
+  private raceCooldownSec = 0;
+  private racePracticeOnly = false;
+  private raceNoticeTimer = 0;
+  private raceBestSec: number | null = (() => {
+    try {
+      const raw = window.localStorage.getItem('sunline_race_best_sec');
+      const val = raw ? Number(raw) : NaN;
+      return Number.isFinite(val) && val > 10 ? val : null;
+    } catch {
+      return null;
+    }
+  })();
   private driftScoreAccum = 0;
   private comboText = '';
   private comboTimer = 0;
@@ -727,6 +752,12 @@ export class SunlineEngine {
     this.hospitalRatePerSec = 0;
     this.hospitalStartMissingHp = 0;
     this.hospitalNoticeTimer = 0;
+    this.raceActive = false;
+    this.raceLap = 1;
+    this.raceCpIndex = 0;
+    this.raceElapsedSec = 0;
+    this.racePracticeOnly = false;
+    this.raceNoticeTimer = 0;
     this.carryingLoot = false;
     this.lootValue = 0;
     this.sessionCash = 0;
@@ -1769,6 +1800,7 @@ export class SunlineEngine {
     this.updateObjectives(dt);
     this.updateTollGates(dt);
     this.updateHospitals(dt);
+    this.updateRace(dt);
 
     // Update Bullets
     for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -2951,6 +2983,174 @@ export class SunlineEngine {
     }
   }
 
+  public cancelRace() {
+    if (!this.raceActive) return;
+    this.raceActive = false;
+    this.raceLap = 1;
+    this.raceCpIndex = 0;
+    this.raceElapsedSec = 0;
+    this.racePracticeOnly = false;
+    this.emitAlert('Race cancelled.');
+    this.pushHud();
+  }
+
+  private formatRaceClock(sec: number): string {
+    const safe = Math.max(0, sec);
+    const mins = Math.floor(safe / 60);
+    const rem = safe - mins * 60;
+    return `${mins}:${rem.toFixed(1).padStart(4, '0')}`;
+  }
+
+  private updateRace(dt: number) {
+    if (this.raceCooldownSec > 0) this.raceCooldownSec = Math.max(0, this.raceCooldownSec - dt);
+    if (this.raceNoticeTimer > 0) this.raceNoticeTimer = Math.max(0, this.raceNoticeTimer - dt);
+
+    if (!this.raceActive) {
+      const distStart = Math.hypot(this.playerX - RACE_START.x, this.playerY - RACE_START.y);
+      if (distStart <= RACE_START.radius) {
+        if (!this.currentVehicle) {
+          if (this.raceNoticeTimer <= 0) {
+            this.emitAlert(`${RACE_TRACK_NAME}: Enter a car to start the 2-lap race!`);
+            this.raceNoticeTimer = 3.0;
+          }
+          return;
+        }
+        this.raceActive = true;
+        this.raceLap = 1;
+        this.raceCpIndex = 0;
+        this.raceElapsedSec = 0;
+        this.racePracticeOnly = this.raceCooldownSec > 0;
+        this.audio.playCash();
+        this.spawnPopup(
+          RACE_START.x,
+          RACE_START.y - 46,
+          this.racePracticeOnly ? 'PRACTICE LAP GO!' : 'RACE STARTED · 2 LAPS!',
+          '#FACC15'
+        );
+        this.emitAlert(
+          this.racePracticeOnly
+            ? `${RACE_TRACK_NAME} (Practice — paid cooldown ${Math.ceil(this.raceCooldownSec)}s)`
+            : `${RACE_TRACK_NAME}: 2 laps! Gold ≤ ${this.formatRaceClock(RACE_GOLD_SEC)} ($5,000)`
+        );
+      }
+      return;
+    }
+
+    // Active race ticking
+    this.raceElapsedSec += dt;
+    if (this.raceElapsedSec >= RACE_MAX_SEC) {
+      this.raceActive = false;
+      this.raceLap = 1;
+      this.raceCpIndex = 0;
+      this.audio.playCrash(0.3);
+      this.spawnPopup(this.playerX, this.playerY - 38, 'TIME UP!', '#EF4444');
+      this.emitAlert(`${RACE_TRACK_NAME}: Time limit reached (${this.formatRaceClock(RACE_MAX_SEC)}). Try again!`);
+      return;
+    }
+
+    if (!this.currentVehicle) {
+      if (this.raceNoticeTimer <= 0) {
+        this.emitAlert('Get back in a car to pass checkpoints!');
+        this.raceNoticeTimer = 3.0;
+      }
+      return;
+    }
+
+    const cp = RACE_CHECKPOINTS[this.raceCpIndex];
+    if (!cp) return;
+    const distCp = Math.hypot(this.playerX - cp.x, this.playerY - cp.y);
+    if (distCp <= cp.radius) {
+      this.audio.playCash();
+      const nextIdx = this.raceCpIndex + 1;
+      if (nextIdx >= RACE_CHECKPOINTS.length) {
+        // Crossed Start/Finish line!
+        if (this.raceLap < RACE_LAPS) {
+          this.raceLap += 1;
+          this.raceCpIndex = 0;
+          this.spawnPopup(cp.x, cp.y - 46, `FINAL LAP ${this.raceLap}/${RACE_LAPS}!`, '#38BDF8');
+          this.emitAlert(`Final Lap! Current time: ${this.formatRaceClock(this.raceElapsedSec)}`);
+        } else {
+          // Finished full 2-lap race!
+          const finishSec = this.raceElapsedSec;
+          const timeStr = this.formatRaceClock(finishSec);
+          const isNewBest = this.raceBestSec === null || finishSec < this.raceBestSec;
+          let tier = 'BRONZE';
+          let reward = 1500;
+          if (finishSec <= RACE_GOLD_SEC) {
+            tier = 'GOLD';
+            reward = 5000;
+          } else if (finishSec <= RACE_SILVER_SEC) {
+            tier = 'SILVER';
+            reward = 3000;
+          }
+          const pbBonus = !this.racePracticeOnly && isNewBest ? 1500 : 0;
+          const totalPayout = this.racePracticeOnly ? 0 : reward + pbBonus;
+
+          if (isNewBest) {
+            this.raceBestSec = finishSec;
+            try {
+              window.localStorage.setItem('sunline_race_best_sec', finishSec.toFixed(2));
+            } catch {
+              // ignore storage errors
+            }
+          }
+
+          if (totalPayout > 0) {
+            this.cash += totalPayout;
+            this.sessionCash += totalPayout;
+            const scoreBonus = tier === 'GOLD' ? 900 : tier === 'SILVER' ? 550 : 300;
+            this.score += scoreBonus;
+            this.sessionScore += scoreBonus;
+            this.respect += Math.round(scoreBonus * 0.4);
+            this.raceCooldownSec = RACE_COOLDOWN_SEC;
+            this.spawnPopup(
+              cp.x,
+              cp.y - 48,
+              `${tier}! +$${totalPayout.toLocaleString()} (${timeStr})`,
+              tier === 'GOLD' ? '#FACC15' : '#34D399'
+            );
+            this.emitAlert(
+              `${RACE_TRACK_NAME}: ${tier} finish in ${timeStr} — +$${totalPayout.toLocaleString()}${pbBonus > 0 ? ' (New Best!)' : ''}!`
+            );
+            this.callbacks.onProgressSave({
+              cash: this.cash,
+              score: this.score,
+              respect: this.respect,
+              heistsCompleted: this.heistsCompleted,
+              escapesCompleted: this.escapesCompleted,
+            });
+          } else {
+            this.spawnPopup(
+              cp.x,
+              cp.y - 48,
+              `FINISHED ${timeStr}${isNewBest ? ' · NEW BEST!' : ''}`,
+              '#38BDF8'
+            );
+            this.emitAlert(`Practice finish: ${timeStr}${isNewBest ? ' (New personal best!)' : ''}`);
+          }
+
+          this.sendWs({
+            type: 'event:announce',
+            text: `${this.playerName} finished ${RACE_TRACK_NAME} (${RACE_LAPS} laps) in ${timeStr} [${tier}]`,
+          });
+
+          this.raceActive = false;
+          this.raceLap = 1;
+          this.raceCpIndex = 0;
+          this.raceElapsedSec = 0;
+          this.racePracticeOnly = false;
+        }
+      } else {
+        this.raceCpIndex = nextIdx;
+        const nextCp = RACE_CHECKPOINTS[nextIdx];
+        this.spawnPopup(cp.x, cp.y - 36, `CP ${nextIdx}/${RACE_CHECKPOINTS.length}`, '#FACC15');
+        if (nextCp) {
+          this.emitAlert(`Next: ${nextCp.label} (${nextIdx + 1}/${RACE_CHECKPOINTS.length})`);
+        }
+      }
+    }
+  }
+
   private damagePlayer(amount: number, reason: string, fromPvp = false) {
     if (this.phase !== 'PLAYING') return;
     this.hospitalCombatPause = 2.5;
@@ -3068,6 +3268,23 @@ export class SunlineEngine {
           hasLoot: this.carryingLoot,
         };
       })(),
+      race: this.raceActive
+        ? {
+            active: true,
+            trackName: RACE_TRACK_NAME,
+            lap: this.raceLap,
+            totalLaps: RACE_LAPS,
+            checkpoint: this.raceCpIndex + 1,
+            totalCheckpoints: RACE_CHECKPOINTS.length,
+            elapsedSec: this.raceElapsedSec,
+            maxSec: RACE_MAX_SEC,
+            goldSec: RACE_GOLD_SEC,
+            silverSec: RACE_SILVER_SEC,
+            bestSec: this.raceBestSec,
+            practiceOnly: this.racePracticeOnly,
+            nextLabel: RACE_CHECKPOINTS[this.raceCpIndex]?.label ?? 'Finish',
+          }
+        : null,
       taskStats: {
         heists: this.heistsCompleted,
         driftPoints: Math.round(this.totalDriftPoints),
@@ -3209,6 +3426,111 @@ export class SunlineEngine {
       ctx.moveTo(s.x1, s.y1);
       ctx.lineTo(s.x2, s.y2);
       ctx.stroke();
+    }
+
+    // Sunline Grand Circuit Start/Finish Gate & Active Race Checkpoints
+    {
+      const racePulse = 0.5 + 0.5 * Math.sin(this.timeSec * 5.0);
+      ctx.save();
+      // Checkered Start/Finish line painted across road at RACE_START
+      const sq = 10;
+      const cols = 12;
+      const rows = 2;
+      const ox = RACE_START.x - (cols * sq) / 2;
+      const oy = RACE_START.y - (rows * sq) / 2;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = (r + c) % 2 === 0 ? 'rgba(255,255,255,0.92)' : 'rgba(15,23,42,0.92)';
+          ctx.fillRect(ox + c * sq, oy + r * sq, sq, sq);
+        }
+      }
+      if (!this.raceActive) {
+        const ready = this.raceCooldownSec <= 0;
+        ctx.strokeStyle = ready ? '#FACC15' : '#38BDF8';
+        ctx.lineWidth = 2.6;
+        ctx.globalAlpha = 0.45 + racePulse * 0.45;
+        ctx.beginPath();
+        ctx.arc(RACE_START.x, RACE_START.y, RACE_START.radius * 0.85, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.translate(RACE_START.x, RACE_START.y);
+        if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
+        ctx.font = '700 10px Manrope, sans-serif';
+        ctx.textAlign = 'center';
+        const rLabel = ready
+          ? 'RACE · 2 LAPS · UP TO $5,000'
+          : `PRACTICE RACE (${Math.ceil(this.raceCooldownSec)}s)`;
+        const rw = ctx.measureText(rLabel).width;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+        ctx.fillRect(-rw / 2 - 6, -RACE_START.radius - 12, rw + 12, 16);
+        ctx.fillStyle = ready ? '#FDE047' : '#7DD3FC';
+        ctx.fillText(rLabel, 0, -RACE_START.radius - 1);
+      } else {
+        const cp = RACE_CHECKPOINTS[this.raceCpIndex];
+        const nextCp = RACE_CHECKPOINTS[(this.raceCpIndex + 1) % RACE_CHECKPOINTS.length];
+        if (nextCp && nextCp !== cp) {
+          // Subtle preview ring for the turn after this checkpoint
+          ctx.strokeStyle = 'rgba(250, 204, 21, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 6]);
+          ctx.beginPath();
+          ctx.arc(nextCp.x, nextCp.y, nextCp.radius * 0.65, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (cp) {
+          // Active checkpoint beacon
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.14)';
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, cp.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#FACC15';
+          ctx.lineWidth = 4;
+          ctx.globalAlpha = 0.65 + racePulse * 0.35;
+          ctx.beginPath();
+          ctx.arc(cp.x, cp.y, cp.radius - 6 + racePulse * 8, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.save();
+          ctx.translate(cp.x, cp.y);
+          if (Math.abs(this.camAngle) > 0.0001) ctx.rotate(this.camAngle);
+          ctx.font = '800 11px Manrope, sans-serif';
+          ctx.textAlign = 'center';
+          const cpLabel =
+            this.raceCpIndex === RACE_CHECKPOINTS.length - 1
+              ? this.raceLap < RACE_LAPS
+                ? `LAP ${this.raceLap + 1}`
+                : 'FINISH'
+              : `CP ${this.raceCpIndex + 1}`;
+          const cw = ctx.measureText(cpLabel).width;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fillRect(-cw / 2 - 6, -cp.radius - 16, cw + 12, 16);
+          ctx.fillStyle = '#FDE047';
+          ctx.fillText(cpLabel, 0, -cp.radius - 4);
+          ctx.restore();
+
+          // Directional chevron orbiting around player pointing straight to next checkpoint
+          const ang = Math.atan2(cp.y - this.playerY, cp.x - this.playerX);
+          const ax = this.playerX + Math.cos(ang) * 58;
+          const ay = this.playerY + Math.sin(ang) * 58;
+          ctx.save();
+          ctx.translate(ax, ay);
+          ctx.rotate(ang);
+          ctx.fillStyle = '#FACC15';
+          ctx.strokeStyle = '#0B0F14';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(-6, -6);
+          ctx.lineTo(-3, 0);
+          ctx.lineTo(-6, 6);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+      ctx.restore();
     }
 
     // Hospital healing pads (real players only)
@@ -4193,6 +4515,42 @@ export class SunlineEngine {
       mctx.textBaseline = 'middle';
       mctx.fillText('H', hx, hy + 0.5);
     }
+
+    // Race circuit route line & checkered 'R' start/checkpoint marker
+    mctx.save();
+    mctx.strokeStyle = this.raceActive ? 'rgba(250, 204, 21, 0.72)' : 'rgba(250, 204, 21, 0.3)';
+    mctx.lineWidth = this.raceActive ? 1.8 : 1.2;
+    mctx.setLineDash([3, 3]);
+    mctx.beginPath();
+    mctx.moveTo(RACE_START.x * scaleX, RACE_START.y * scaleY);
+    for (const cp of RACE_CHECKPOINTS) {
+      mctx.lineTo(cp.x * scaleX, cp.y * scaleY);
+    }
+    mctx.stroke();
+    mctx.setLineDash([]);
+    // Start/Finish 'R' badge
+    const rx = RACE_START.x * scaleX;
+    const ry = RACE_START.y * scaleY;
+    mctx.fillStyle = '#0B0F14';
+    mctx.fillRect(rx - 4.5, ry - 4.5, 9, 9);
+    mctx.strokeStyle = '#FACC15';
+    mctx.lineWidth = 1;
+    mctx.strokeRect(rx - 4.5, ry - 4.5, 9, 9);
+    mctx.fillStyle = '#FACC15';
+    mctx.font = '700 7px Manrope, sans-serif';
+    mctx.textAlign = 'center';
+    mctx.textBaseline = 'middle';
+    mctx.fillText('R', rx, ry + 0.5);
+    if (this.raceActive) {
+      const activeCp = RACE_CHECKPOINTS[this.raceCpIndex];
+      if (activeCp) {
+        mctx.fillStyle = '#FACC15';
+        mctx.beginPath();
+        mctx.arc(activeCp.x * scaleX, activeCp.y * scaleY, 4.5, 0, Math.PI * 2);
+        mctx.fill();
+      }
+    }
+    mctx.restore();
 
     // Objective blip
     const obj = this.carryingLoot

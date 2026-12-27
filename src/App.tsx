@@ -1315,6 +1315,7 @@ function MainApp() {
             onPayPoliceFine={() => engineRef.current?.payPoliceFine()}
             onSurrenderPolice={() => engineRef.current?.surrenderToPolice()}
             onRefusePolice={() => engineRef.current?.refusePoliceStop()}
+            onCancelRace={() => engineRef.current?.cancelRace()}
             claimedTaskIds={claimedTaskIds}
             onClaimTask={handleClaimTask}
           />

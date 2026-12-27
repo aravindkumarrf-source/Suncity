@@ -2,6 +2,7 @@ import {
   CarFront,
   Check,
   Compass,
+  Flag,
   Gamepad2,
   Home,
   ListChecks,
@@ -45,6 +46,7 @@ interface GameHudProps {
   onPayPoliceFine: () => void;
   onSurrenderPolice: () => void;
   onRefusePolice: () => void;
+  onCancelRace?: () => void;
   claimedTaskIds: string[];
   onClaimTask: (taskId: string) => void;
 }
@@ -77,6 +79,7 @@ export function GameHud({
   onPayPoliceFine,
   onSurrenderPolice,
   onRefusePolice,
+  onCancelRace,
   claimedTaskIds,
   onClaimTask,
 }: GameHudProps) {
@@ -224,8 +227,40 @@ export function GameHud({
           )}
         </div>
 
-        {/* Center Alerts, Police Stop Prompt & Drift Combo */}
-        <div className="hidden md:flex flex-col items-center gap-1.5 pt-1 text-center">
+        {/* Center Alerts, Active Race Telemetry, Police Stop Prompt & Drift Combo */}
+        <div className="flex flex-col items-center gap-1.5 pt-1 text-center">
+          {hud.race?.active && (
+            <div className="pointer-events-auto bg-[#0B0F14]/90 border border-[#FACC15]/60 backdrop-blur-sm rounded-md px-3.5 py-2 flex items-center gap-3 shadow-lg">
+              <Flag className="w-4 h-4 text-[#FACC15] shrink-0" />
+              <div className="text-left leading-tight">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#FDE047]">
+                  Lap {hud.race.lap}/{hud.race.totalLaps} · CP {hud.race.checkpoint}/{hud.race.totalCheckpoints}
+                  {hud.race.practiceOnly ? ' · Practice' : ''}
+                </div>
+                <div className="font-mono-num text-sm font-bold text-white flex items-center gap-2">
+                  <span>
+                    {Math.floor(hud.race.elapsedSec / 60)}:
+                    {(hud.race.elapsedSec % 60).toFixed(1).padStart(4, '0')}
+                  </span>
+                  <span className="text-[10px] font-normal text-[#9AA7B8]">
+                    Gold {Math.floor(hud.race.goldSec / 60)}:
+                    {String(hud.race.goldSec % 60).padStart(2, '0')}
+                  </span>
+                </div>
+              </div>
+              {onCancelRace && (
+                <button
+                  type="button"
+                  onClick={onCancelRace}
+                  className="ml-1 p-1 rounded hover:bg-white/10 text-[#9AA7B8] hover:text-white transition-colors"
+                  aria-label="Cancel race"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+          <div className="hidden md:flex flex-col items-center gap-1.5">
           {hud.alertText && !hud.policeStop?.active && (
             <div className="bg-[#0B0F14]/85 border border-white/15 px-4 py-1.5 rounded-md text-sm font-medium text-[#F1F5F9]">
               {hud.alertText}
@@ -236,6 +271,7 @@ export function GameHud({
               {hud.comboText}
             </div>
           )}
+          </div>
         </div>
 
         {/* Top Right: Cash, Score, Wanted & Compact Utility Buttons */}

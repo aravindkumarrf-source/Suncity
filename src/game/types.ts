@@ -520,7 +520,24 @@ export interface GameHudSnapshot {
   guardRemainingSec: number;
   guardCooldownSec: number;
   policeStop: PoliceStopPrompt | null;
+  race?: RaceHudState | null;
   taskStats: TaskProgressStats;
+}
+
+export interface RaceHudState {
+  active: boolean;
+  trackName: string;
+  lap: number;
+  totalLaps: number;
+  checkpoint: number;
+  totalCheckpoints: number;
+  elapsedSec: number;
+  maxSec: number;
+  goldSec: number;
+  silverSec: number;
+  bestSec: number | null;
+  practiceOnly: boolean;
+  nextLabel: string;
 }
 
 export interface PoliceStopPrompt {
