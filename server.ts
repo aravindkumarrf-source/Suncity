@@ -54,9 +54,28 @@ async function startServer() {
   server.headersTimeout = 125000;
 
   // Authoritative online lobby state
+  const MAX_LOBBY_PLAYERS = 200;
+  const MAX_BUFFERED_BYTES = 512 * 1024;
+  const SNAPSHOT_INTERVAL_MS = 100; // 10Hz batched broadcast (avoids O(N^2) message storm)
+  const HEARTBEAT_INTERVAL_MS = 20000;
+  const STALE_PLAYER_MS = 35000;
+
+  interface SocketRateState {
+    windowStart: number;
+    msgCount: number;
+    shotWindowStart: number;
+    shotCount: number;
+    lastAnnounceAt: number;
+    lastTakedownAt: number;
+    isAlive: boolean;
+  }
+
   const players = new Map<string, RemotePlayerState>();
   const socketToId = new Map<WebSocket, string>();
+  const idToSocket = new Map<string, WebSocket>();
   const socketToPlayerNum = new Map<WebSocket, number>();
+  const socketRates = new Map<WebSocket, SocketRateState>();
+  let playersDirty = false;
   let nextClientSeq = 1;
   let nextPlayerNumber = 101;
 
@@ -100,14 +119,16 @@ async function startServer() {
     });
   });
 
-  // WebSocket server mounted on the same HTTP server / port
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // WebSocket server mounted on the same HTTP server / port (8KB max message size)
+  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 8 * 1024 });
   wss.on('error', (err) => {
     console.error('WebSocket server error:', err);
   });
 
   function safeSend(socket: WebSocket, payload: string) {
     if (socket.readyState !== WebSocket.OPEN) return;
+    // Skip slow/stalled clients so one weak connection never lags the whole lobby
+    if (socket.bufferedAmount > MAX_BUFFERED_BYTES) return;
     try {
       socket.send(payload);
     } catch (err) {
@@ -124,14 +145,58 @@ async function startServer() {
     }
   }
 
+  function cleanupSocket(ws: WebSocket, announceLeave = true) {
+    const leavingId = socketToId.get(ws);
+    socketToId.delete(ws);
+    socketToPlayerNum.delete(ws);
+    socketRates.delete(ws);
+    if (leavingId) {
+      idToSocket.delete(leavingId);
+      const leaver = players.get(leavingId);
+      if (leaver) {
+        players.delete(leavingId);
+        playersDirty = true;
+        broadcast({ type: 'player:left', id: leavingId });
+        if (announceLeave) {
+          broadcast({
+            type: 'event:feed',
+            author: leaver.name,
+            text: `${leaver.name} left the city`,
+            timestamp: Date.now(),
+          });
+        }
+      }
+    }
+  }
+
   wss.on('connection', (ws) => {
+    if (wss.clients.size > MAX_LOBBY_PLAYERS) {
+      ws.close(1013, 'Lobby full');
+      return;
+    }
     ws.on('error', (err) => {
       console.error('WebSocket client error:', err);
     });
-    const id = `drv-${Date.now().toString(36)}-${nextClientSeq++}`;
+    const now = Date.now();
+    const id = `drv-${now.toString(36)}-${nextClientSeq++}`;
     const playerNumber = nextPlayerNumber++;
     socketToId.set(ws, id);
+    idToSocket.set(id, ws);
     socketToPlayerNum.set(ws, playerNumber);
+    const rate: SocketRateState = {
+      windowStart: now,
+      msgCount: 0,
+      shotWindowStart: now,
+      shotCount: 0,
+      lastAnnounceAt: 0,
+      lastTakedownAt: 0,
+      isAlive: true,
+    };
+    socketRates.set(ws, rate);
+
+    ws.on('pong', () => {
+      rate.isAlive = true;
+    });
 
     // Send initial authoritative state snapshot with unique assigned lobby number
     const welcomeMsg: ServerToClientMessage = {
@@ -143,6 +208,16 @@ async function startServer() {
     safeSend(ws, JSON.stringify(welcomeMsg));
 
     ws.on('message', (data) => {
+      const msgNow = Date.now();
+      rate.isAlive = true;
+      if (msgNow - rate.windowStart >= 1000) {
+        rate.windowStart = msgNow;
+        rate.msgCount = 0;
+      }
+      rate.msgCount += 1;
+      // Drop excess traffic from abusive or buggy clients (normal client sends ~10–18/sec max)
+      if (rate.msgCount > 35) return;
+
       if (typeof data !== 'string' && !Buffer.isBuffer(data)) return;
       let parsed: ClientToServerMessage;
       try {
@@ -153,7 +228,7 @@ async function startServer() {
       if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string') return;
 
       if (parsed.type === 'ping') {
-        safeSend(ws, JSON.stringify({ type: 'pong', timestamp: Date.now() }));
+        safeSend(ws, JSON.stringify({ type: 'pong', timestamp: msgNow }));
         return;
       }
 
@@ -177,14 +252,15 @@ async function startServer() {
           vehicleType: sanitizeVehicle(parsed.vehicleType),
           paint: sanitizePaint(parsed.paint),
           wanted: clampNumber(parsed.wanted, 0, 5, 0),
-          health: clampNumber(parsed.health, 0, 300, PLAYER_MAX_HEALTH),
+          health: clampNumber(parsed.health, 0, PLAYER_MAX_HEALTH, PLAYER_MAX_HEALTH),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
           isFounder: Boolean(parsed.isFounder),
-          updatedAt: Date.now(),
+          updatedAt: msgNow,
         };
         const alreadyJoined = players.has(id);
         players.set(id, playerState);
+        playersDirty = true;
 
         if (!alreadyJoined) {
           broadcast({ type: 'player:joined', player: playerState }, ws);
@@ -193,12 +269,10 @@ async function startServer() {
               type: 'event:feed',
               author: displayTag,
               text: `${displayTag} entered Sunline City`,
-              timestamp: Date.now(),
+              timestamp: msgNow,
             },
             ws
           );
-        } else {
-          broadcast({ type: 'player:updated', player: playerState }, ws);
         }
         return;
       }
@@ -208,6 +282,7 @@ async function startServer() {
         if (!current) return;
         const next: RemotePlayerState = {
           id,
+          // Keep identity fields locked to initial join values to prevent mid-session spoofing
           name: current.identityLocked ? current.name : sanitizeString(parsed.name, 40, current.name),
           playerNumber: current.playerNumber,
           gender: current.identityLocked ? (current.gender ?? 'male') : (parsed.gender ? sanitizeGender(parsed.gender) : (current.gender ?? 'male')),
@@ -221,20 +296,27 @@ async function startServer() {
           vehicleType: parsed.vehicleType ? sanitizeVehicle(parsed.vehicleType) : current.vehicleType,
           paint: parsed.paint ? sanitizePaint(parsed.paint) : current.paint,
           wanted: clampNumber(parsed.wanted, 0, 5, current.wanted),
-          health: clampNumber(parsed.health, 0, 300, current.health),
+          health: clampNumber(parsed.health, 0, PLAYER_MAX_HEALTH, current.health),
           carryingLoot: Boolean(parsed.carryingLoot),
           isBoosting: Boolean(parsed.isBoosting),
-          isFounder: typeof parsed.isFounder === 'boolean' ? parsed.isFounder : Boolean(current.isFounder),
-          updatedAt: Date.now(),
+          // Prevent toggling Founder badge mid-session
+          isFounder: Boolean(current.isFounder),
+          updatedAt: msgNow,
         };
         players.set(id, next);
-        broadcast({ type: 'player:updated', player: next }, ws);
+        playersDirty = true;
         return;
       }
 
       if (parsed.type === 'fx:shot') {
         const current = players.get(id);
         if (!current) return;
+        if (msgNow - rate.shotWindowStart >= 1000) {
+          rate.shotWindowStart = msgNow;
+          rate.shotCount = 0;
+        }
+        rate.shotCount += 1;
+        if (rate.shotCount > 10) return;
         broadcast(
           {
             type: 'fx:shot',
@@ -254,24 +336,34 @@ async function startServer() {
       if (parsed.type === 'fx:takedown') {
         const victim = players.get(id);
         if (!victim) return;
+        // Per-victim cooldown prevents farming/spamming fake takedown payouts
+        if (msgNow - rate.lastTakedownAt < 4000) return;
         const killerId = sanitizeString(parsed.killerId, 64, '');
-        const killer = killerId ? players.get(killerId) : undefined;
+        if (!killerId || killerId === id) return;
+        const killer = players.get(killerId);
+        // Require both victim and killer to be live players in the lobby
+        if (!killer) return;
         // Authoritative Guard Mode check: no PvP takedowns while either player is guarded
-        if (victim.guardActive || killer?.guardActive) return;
-        const killerName = killer?.name ?? sanitizeString(parsed.killerName, 28, 'Rival Driver');
+        if (victim.guardActive || killer.guardActive) return;
+        // Sanity check: victim must be defeated/near-zero health and within realistic combat distance
+        if (victim.health > 35) return;
+        if (Math.hypot(victim.x - killer.x, victim.y - killer.y) > 700) return;
+
+        rate.lastTakedownAt = msgNow;
+        const killerName = killer.name;
         broadcast({
           type: 'fx:takedown',
-          killerId: killer?.id ?? killerId,
+          killerId: killer.id,
           killerName,
           targetId: id,
           targetName: victim.name,
-          timestamp: Date.now(),
+          timestamp: msgNow,
         });
         broadcast({
           type: 'event:feed',
           author: killerName,
           text: `${killerName} took down ${victim.name}`,
-          timestamp: Date.now(),
+          timestamp: msgNow,
         });
         return;
       }
@@ -279,47 +371,69 @@ async function startServer() {
       if (parsed.type === 'event:announce') {
         const current = players.get(id);
         if (!current) return;
+        if (msgNow - rate.lastAnnounceAt < 2000) return;
         const text = sanitizeString(parsed.text, 96, '');
         if (!text) return;
+        rate.lastAnnounceAt = msgNow;
         broadcast({
           type: 'event:feed',
           author: current.name,
           text,
-          timestamp: Date.now(),
+          timestamp: msgNow,
         });
       }
     });
 
     ws.on('close', () => {
-      const leavingId = socketToId.get(ws);
-      socketToId.delete(ws);
-      socketToPlayerNum.delete(ws);
-      if (leavingId && players.has(leavingId)) {
-        const leaver = players.get(leavingId);
-        players.delete(leavingId);
-        broadcast({ type: 'player:left', id: leavingId });
-        if (leaver) {
-          broadcast({
-            type: 'event:feed',
-            author: leaver.name,
-            text: `${leaver.name} left the city`,
-            timestamp: Date.now(),
-          });
-        }
-      }
+      cleanupSocket(ws, true);
     });
   });
 
-  // Periodic stale client cleanup (safety net)
+  // Batched 10Hz player snapshot broadcast (reduces O(N^2) traffic dramatically)
+  setInterval(() => {
+    if (!playersDirty || players.size === 0) return;
+    playersDirty = false;
+    broadcast({
+      type: 'players:snapshot',
+      players: Array.from(players.values()),
+    });
+  }, SNAPSHOT_INTERVAL_MS);
+
+  // Periodic WebSocket ping/pong heartbeat & stale client cleanup
   setInterval(() => {
     const now = Date.now();
-    for (const [id, p] of players.entries()) {
-      if (now - p.updatedAt > 45000) {
-        players.delete(id);
-        broadcast({ type: 'player:left', id });
+    for (const ws of wss.clients) {
+      const rate = socketRates.get(ws);
+      if (rate && !rate.isAlive) {
+        cleanupSocket(ws, true);
+        ws.terminate();
+        continue;
+      }
+      if (rate) rate.isAlive = false;
+      try {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.ping();
+        }
+      } catch {
+        cleanupSocket(ws, true);
+        ws.terminate();
       }
     }
-  }, 15000);
+    for (const [id, p] of players.entries()) {
+      if (now - p.updatedAt > STALE_PLAYER_MS) {
+        const staleWs = idToSocket.get(id);
+        if (staleWs) {
+          cleanupSocket(staleWs, true);
+          staleWs.terminate();
+        } else {
+          players.delete(id);
+          idToSocket.delete(id);
+          playersDirty = true;
+          broadcast({ type: 'player:left', id });
+        }
+      }
+    }
+  }, HEARTBEAT_INTERVAL_MS);
 
   const baseDir = import.meta.dirname ?? process.cwd();
   const distCandidates = [

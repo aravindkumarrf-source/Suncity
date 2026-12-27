@@ -533,7 +533,7 @@ export interface PoliceStopPrompt {
 }
 
 export interface ServerToClientMessage {
-  type: 'welcome' | 'state:init' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'fx:takedown' | 'event:feed' | 'pong';
+  type: 'welcome' | 'state:init' | 'players:snapshot' | 'player:joined' | 'player:updated' | 'player:left' | 'fx:shot' | 'fx:takedown' | 'event:feed' | 'pong';
   selfId?: string;
   selfNumber?: number;
   players?: RemotePlayerState[];

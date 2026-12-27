@@ -366,6 +366,9 @@ export class SunlineEngine {
   private wsConnected = false;
   private wsReconnectTimer: number | null = null;
   private wsSendTimer = 0;
+  private wsIdleHeartbeat = 0;
+  private wsLastSentKey = '';
+  private seenTakedownKeys = new Set<string>();
   private remotePlayers = new Map<string, RemotePlayerState & { rx: number; ry: number; ra: number }>();
 
   constructor(canvas: HTMLCanvasElement, callbacks: EngineCallbacks) {
@@ -1020,6 +1023,10 @@ export class SunlineEngine {
   }
 
   private connectWebSocket() {
+    if (this.wsReconnectTimer !== null) {
+      window.clearTimeout(this.wsReconnectTimer);
+      this.wsReconnectTimer = null;
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return;
     }
@@ -1028,6 +1035,8 @@ export class SunlineEngine {
     try {
       const ws = new WebSocket(url);
       this.ws = ws;
+      this.wsLastSentKey = '';
+      this.wsIdleHeartbeat = 0;
 
       ws.onopen = () => {
         this.wsConnected = true;
@@ -1066,7 +1075,30 @@ export class SunlineEngine {
             this.remotePlayers.set(p.id, { ...p, rx: p.x, ry: p.y, ra: p.angle });
           }
           this.pushHud();
+        } else if (msg.type === 'players:snapshot' && Array.isArray(msg.players)) {
+          const aliveIds = new Set<string>();
+          for (const p of msg.players) {
+            if (!p || !p.id || (this.selfId && p.id === this.selfId)) continue;
+            aliveIds.add(p.id);
+            const existing = this.remotePlayers.get(p.id);
+            if (existing) {
+              Object.assign(existing, p);
+            } else {
+              this.remotePlayers.set(p.id, {
+                ...p,
+                rx: p.x,
+                ry: p.y,
+                ra: p.angle,
+              });
+            }
+          }
+          for (const id of Array.from(this.remotePlayers.keys())) {
+            if (!aliveIds.has(id)) {
+              this.remotePlayers.delete(id);
+            }
+          }
         } else if ((msg.type === 'player:joined' || msg.type === 'player:updated') && msg.player) {
+          if (this.selfId && msg.player.id === this.selfId) return;
           const existing = this.remotePlayers.get(msg.player.id);
           if (existing) {
             Object.assign(existing, msg.player);
@@ -1095,6 +1127,13 @@ export class SunlineEngine {
           });
         } else if (msg.type === 'fx:takedown' && msg.killerId && msg.targetName) {
           if (this.selfId && msg.killerId === this.selfId) {
+            const dedupKey = `${msg.targetId || msg.targetName}:${Math.floor((msg.timestamp || Date.now()) / 3000)}`;
+            if (this.seenTakedownKeys.has(dedupKey)) return;
+            this.seenTakedownKeys.add(dedupKey);
+            if (this.seenTakedownKeys.size > 40) {
+              const first = this.seenTakedownKeys.values().next().value;
+              if (first) this.seenTakedownKeys.delete(first);
+            }
             this.score += 800;
             this.sessionScore += 800;
             this.cash += 1500;
@@ -1870,6 +1909,16 @@ export class SunlineEngine {
           }
           this.spawnSparks(b.x, b.y, 5, '#EF4444');
           this.bullets.splice(i, 1);
+        } else if (b.shooterId) {
+          // Stop rival bullets visually on other remote players standing in the line of fire
+          for (const rp of this.remotePlayers.values()) {
+            if (rp.id === b.shooterId) continue;
+            if (Math.hypot(b.x - rp.rx, b.y - rp.ry) < (rp.inVehicle ? 26 : 16)) {
+              this.spawnSparks(b.x, b.y, 5, rp.guardActive ? '#38BDF8' : '#FF6B35');
+              this.bullets.splice(i, 1);
+              break;
+            }
+          }
         }
       }
     }
@@ -1906,29 +1955,44 @@ export class SunlineEngine {
     this.playerIsBoosting = isBoosting;
     this.audio.updateLoop(speedRatio, Boolean(this.currentVehicle), isBoosting, this.wanted, true, this.timeSec);
 
-    // Broadcast state to WebSocket server (~18Hz)
+    // Broadcast state to WebSocket server (~10.5Hz, skipping identical idle packets except 1.5s keepalive)
     this.wsSendTimer += dt;
-    if (this.wsSendTimer >= 0.055 && this.wsConnected) {
+    this.wsIdleHeartbeat += dt;
+    if (this.wsSendTimer >= 0.095 && this.wsConnected) {
       this.wsSendTimer = 0;
-      this.sendWs({
-        type: 'player:update',
-        name: this.playerName,
-        gender: this.playerGender,
-        identityLocked: this.identityLocked,
-        guardActive: this.isGuardActive(),
-        x: Math.round(this.playerX * 10) / 10,
-        y: Math.round(this.playerY * 10) / 10,
-        angle: Math.round(this.playerAngle * 100) / 100,
-        speed: this.currentVehicle ? Math.round(Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy)) : 0,
-        inVehicle: Boolean(this.currentVehicle),
-        vehicleType: this.currentVehicle?.type ?? this.preferredVehicle,
-        paint: this.currentVehicle?.paint ?? this.preferredPaint,
-        wanted: this.wanted,
-        health: Math.round(this.playerHealth),
-        carryingLoot: this.carryingLoot,
-        isBoosting,
-        isFounder: this.isFounder,
-      });
+      const qx = Math.round(this.playerX * 10) / 10;
+      const qy = Math.round(this.playerY * 10) / 10;
+      const qa = Math.round(this.playerAngle * 100) / 100;
+      const qspd = this.currentVehicle ? Math.round(Math.hypot(this.currentVehicle.vx, this.currentVehicle.vy)) : 0;
+      const qhp = Math.round(this.playerHealth);
+      const qVeh = this.currentVehicle?.type ?? this.preferredVehicle;
+      const qPaint = this.currentVehicle?.paint ?? this.preferredPaint;
+      const qGuard = this.isGuardActive();
+      const qInVeh = Boolean(this.currentVehicle);
+      const stateKey = `${qx}|${qy}|${qa}|${qspd}|${qhp}|${qInVeh ? 1 : 0}|${qVeh}|${qPaint}|${this.wanted}|${this.carryingLoot ? 1 : 0}|${isBoosting ? 1 : 0}|${qGuard ? 1 : 0}|${this.playerName}`;
+      if (stateKey !== this.wsLastSentKey || this.wsIdleHeartbeat >= 1.5) {
+        this.wsLastSentKey = stateKey;
+        this.wsIdleHeartbeat = 0;
+        this.sendWs({
+          type: 'player:update',
+          name: this.playerName,
+          gender: this.playerGender,
+          identityLocked: this.identityLocked,
+          guardActive: qGuard,
+          x: qx,
+          y: qy,
+          angle: qa,
+          speed: qspd,
+          inVehicle: qInVeh,
+          vehicleType: qVeh,
+          paint: qPaint,
+          wanted: this.wanted,
+          health: qhp,
+          carryingLoot: this.carryingLoot,
+          isBoosting,
+          isFounder: this.isFounder,
+        });
+      }
     }
 
     // Throttled HUD snapshot push (~15Hz)
