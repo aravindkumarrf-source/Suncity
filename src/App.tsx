@@ -76,6 +76,7 @@ import { GameHud } from './components/GameHud';
 import { PurchaseModal } from './components/PurchaseModal';
 import { VirtualJoystick } from './components/VirtualJoystick';
 import { WebsiteSections } from './components/WebsiteSections';
+import { trackPurchaseSubmitted } from './utils/analytics';
 
 const IMG_HERO = '/src/assets/images/sunline_hero_backdrop_1797870176184.jpg';
 
@@ -867,6 +868,7 @@ function MainApp() {
     setPurchaseError('');
     try {
       const order = await submitUpiPaymentRequest(user, edition, profile, orderCode, utr);
+      trackPurchaseSubmitted(order.edition, order.orderCode, order.amountInr);
       setMyOrders((prev) => [order, ...prev]);
       if (user.email === SELLER_PAYOUT_EMAIL && user.emailVerified) {
         void loadOwnerOrders();

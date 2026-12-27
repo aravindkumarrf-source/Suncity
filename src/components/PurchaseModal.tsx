@@ -29,6 +29,7 @@ import {
   type StoreUpiConfig,
 } from '../game/types';
 import type { LegalPageKey } from './LegalModal';
+import { trackBeginCheckout } from '../utils/analytics';
 
 function buildUpiLink(config: StoreUpiConfig, amountInr: number, orderCode: string): string {
   const params = new URLSearchParams({
@@ -88,17 +89,23 @@ export function PurchaseModal({
   const [localError, setLocalError] = useState('');
   const [copiedField, setCopiedField] = useState<'upi' | 'code' | null>(null);
   const qrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
     if (open) {
       const isActiveMonthly =
         license?.edition === 'trial' && trialRemainingSec !== null && trialRemainingSec > 0;
-      setSelected(isActiveMonthly ? 'full' : initialPlan);
+      const nextPlan: LicenseEdition = isActiveMonthly ? 'full' : initialPlan;
+      setSelected(nextPlan);
       setOrderCode(generateOrderCode());
       setUtr('');
       setLocalError('');
       setCopiedField(null);
+      if (!wasOpenRef.current && license?.edition !== 'full') {
+        trackBeginCheckout(nextPlan);
+      }
     }
+    wasOpenRef.current = open;
   }, [open, initialPlan, license?.edition, trialRemainingSec]);
 
   const isTrialOwned = license?.edition === 'trial';
