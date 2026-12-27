@@ -390,7 +390,7 @@ export function WebsiteSections({
                     Go Anywhere
                   </div>
                   <p className="text-sm text-[#CBD5E1] mt-2 leading-snug">
-                    No fixed race track — roam <strong className="text-white">all 4 city districts</strong> freely.
+                    Roam <strong className="text-white">all 4 city districts</strong> freely or race the <strong className="text-white">2-lap Grand Circuit</strong>.
                   </p>
                 </div>
               </div>

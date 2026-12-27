@@ -1536,13 +1536,13 @@ function MainApp() {
                         type="button"
                         disabled={authBusy || !authReady}
                         onClick={handleSignIn}
-                        className="px-6 py-3 bg-[#E85D2A] hover:bg-[#F26E3C] text-white text-sm font-semibold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap disabled:opacity-60"
+                        className="px-6 py-3 bg-[#34D399] hover:bg-[#4ADE80] text-[#052E16] text-sm font-extrabold rounded-md flex items-center gap-2 transition-colors whitespace-nowrap shadow-[0_10px_28px_-6px_rgba(52,211,153,0.45)] disabled:opacity-60"
                       >
-                        <Lock className="w-4 h-4" />
-                        {authBusy ? 'Signing in...' : 'Sign in with Gmail'}
+                        <Play className="w-4 h-4 fill-current" />
+                        {authBusy ? 'Starting...' : 'Play 30 Min Free Now'}
                       </button>
                       <span className="text-xs sm:text-sm text-[#CBD5E1] font-medium">
-                        30 min FREE every day · Always available 24/7
+                        No download · Free every day · Always open 24/7
                       </span>
                     </div>
                   ) : (
