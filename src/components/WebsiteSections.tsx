@@ -1184,7 +1184,104 @@ export function WebsiteSections({
                 referrerPolicy="no-referrer"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F14]/90 via-transparent to-transparent" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0B0F14]/95 via-[#0B0F14]/25 to-transparent" />
+              {/* Live top-down silhouette preview reacting to selected vehicle & paint */}
+              <div className="absolute top-3 right-3 bg-[#0B0F14]/75 backdrop-blur-sm border border-white/15 rounded-md px-3 py-2 flex items-center gap-2">
+                <svg
+                  viewBox="-52 -24 104 48"
+                  className="w-24 h-11 drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)]"
+                  aria-hidden="true"
+                >
+                  {selectedVehicle === 'truck' && (
+                    <g>
+                      <rect x="-42" y="-17" width="60" height="34" rx="3" fill="#E2E8F0" />
+                      <rect x="-38" y="-16" width="52" height="2.5" fill={selectedPaint} />
+                      <rect x="-38" y="13.5" width="52" height="2.5" fill={selectedPaint} />
+                      <rect x="20" y="-15" width="22" height="30" rx="4" fill={selectedPaint} />
+                      <rect x="31" y="-11" width="7" height="22" rx="2" fill="#13202E" />
+                      <rect x="-34" y="-20" width="11" height="4" fill="#0F1318" />
+                      <rect x="-20" y="-20" width="11" height="4" fill="#0F1318" />
+                      <rect x="-34" y="16" width="11" height="4" fill="#0F1318" />
+                      <rect x="-20" y="16" width="11" height="4" fill="#0F1318" />
+                      <rect x="25" y="-19" width="12" height="4" fill="#0F1318" />
+                      <rect x="25" y="15" width="12" height="4" fill="#0F1318" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'pickup' && (
+                    <g>
+                      <rect x="-33" y="-16" width="66" height="32" rx="5" fill={selectedPaint} />
+                      <rect x="-30" y="-12" width="29" height="24" rx="2" fill="#1C222B" />
+                      <rect x="-1" y="-12.5" width="18" height="25" rx="3" fill="#15202C" />
+                      <rect x="31.5" y="-11" width="3" height="22" fill="#94A3B8" />
+                      <rect x="-25" y="-19" width="12" height="3.5" fill="#0F1318" />
+                      <rect x="-25" y="15.5" width="12" height="3.5" fill="#0F1318" />
+                      <rect x="16" y="-19" width="11" height="3.5" fill="#0F1318" />
+                      <rect x="16" y="15.5" width="11" height="3.5" fill="#0F1318" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'jeep' && (
+                    <g>
+                      <rect x="-28" y="-15.5" width="56" height="31" rx="3" fill={selectedPaint} />
+                      <rect x="-24" y="-12.5" width="35" height="25" rx="3" fill="#161C24" />
+                      <rect x="-21" y="-10" width="24" height="20" fill="none" stroke="rgba(226,232,240,0.6)" strokeWidth="1.5" />
+                      <rect x="7" y="-9.5" width="2.5" height="19" fill="#FEF08A" />
+                      <rect x="-33" y="-7" width="5" height="14" rx="2" fill="#11151B" />
+                      <rect x="-24" y="-19.5" width="12" height="4.5" fill="#0F1318" />
+                      <rect x="-24" y="15" width="12" height="4.5" fill="#0F1318" />
+                      <rect x="12" y="-19.5" width="12" height="4.5" fill="#0F1318" />
+                      <rect x="12" y="15" width="12" height="4.5" fill="#0F1318" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'supercar' && (
+                    <g>
+                      <path d="M 28 -6 Q 31 0 28 6 L 18 14 L 2 13 L -8 15 L -28 15 L -28 -15 L -8 -15 L 2 -13 L 18 -14 Z" fill={selectedPaint} />
+                      <ellipse cx="2" cy="0" rx="15" ry="9.5" fill="#111A24" />
+                      <rect x="-22" y="-6.5" width="13" height="13" rx="2" fill="#0F172A" />
+                      <rect x="-29" y="-16" width="4.5" height="32" fill="#0F141B" />
+                      <rect x="22" y="-10" width="5" height="2.5" fill="#E0F2FE" />
+                      <rect x="22" y="7.5" width="5" height="2.5" fill="#E0F2FE" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'roadster' && (
+                    <g>
+                      <path d="M 25 -8 Q 27 0 25 8 L 17 13.5 L -23 13.5 Q -25 13.5 -25 7 L -25 -7 Q -25 -13.5 -23 -13.5 L 17 -13.5 Z" fill={selectedPaint} />
+                      <rect x="-17" y="-9.5" width="21" height="19" rx="4" fill="#18202A" />
+                      <rect x="-14" y="-8" width="8.5" height="6.8" rx="2" fill="#A67247" />
+                      <rect x="-14" y="1.2" width="8.5" height="6.8" rx="2" fill="#A67247" />
+                      <rect x="3" y="-9" width="4" height="18" fill="#38BDF8" opacity="0.65" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'muscle' && (
+                    <g>
+                      <rect x="-29" y="-15" width="58" height="30" rx="5" fill={selectedPaint} />
+                      <rect x="-27" y="-4.2" width="54" height="2.8" fill="rgba(255,255,255,0.4)" />
+                      <rect x="-27" y="1.4" width="54" height="2.8" fill="rgba(255,255,255,0.4)" />
+                      <rect x="10" y="-4.5" width="11" height="9" fill="#1E2530" />
+                      <rect x="-18" y="-11" width="27" height="22" rx="3" fill="#141D28" />
+                      <rect x="-29" y="-13.5" width="3.2" height="27" fill="#11151B" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'interceptor' && (
+                    <g>
+                      <rect x="-29" y="-15" width="58" height="30" rx="5" fill={selectedPaint} />
+                      <rect x="-10" y="-14" width="20" height="28" fill="#F1F5F9" />
+                      <rect x="-15" y="-11" width="27" height="22" rx="3" fill="#151F2B" />
+                      <rect x="-2" y="-9.5" width="5" height="8" fill="#EF4444" />
+                      <rect x="-2" y="1.5" width="5" height="8" fill="#3B82F6" />
+                      <rect x="28.5" y="-11" width="3.5" height="22" fill="#0F172A" />
+                    </g>
+                  )}
+                  {selectedVehicle === 'coupe' && (
+                    <g>
+                      <path d="M 27 -9 Q 29 0 27 9 L 18 14 L -23 14 Q -27 14 -27 10 L -27 -10 Q -27 -14 -23 -14 L 18 -14 Z" fill={selectedPaint} />
+                      <rect x="-14" y="-10" width="26" height="20" rx="4" fill="#151F2B" />
+                      <rect x="-26.5" y="-11" width="3" height="22" fill="#11151B" />
+                      <rect x="23" y="-11" width="3.2" height="5.5" fill="#FEF08A" />
+                      <rect x="23" y="5.5" width="3.2" height="5.5" fill="#FEF08A" />
+                    </g>
+                  )}
+                </svg>
+              </div>
               <div className="absolute bottom-4 left-4 right-4">
                 <div className="text-xs text-[#E5A93B] font-medium">{activeSpec.classLabel}</div>
                 <div className="font-display text-3xl font-bold text-white">{activeSpec.name}</div>
@@ -1211,7 +1308,10 @@ export function WebsiteSections({
                     <span className="font-mono-num text-[#F1F5F9]">{activeSpec.maxHealth}</span>
                   </div>
                   <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
-                    <div className="h-full bg-[#34D399]" style={{ width: `${(activeSpec.maxHealth / 165) * 100}%` }} />
+                    <div
+                      className="h-full bg-[#34D399]"
+                      style={{ width: `${Math.min(100, (activeSpec.maxHealth / 260) * 100)}%` }}
+                    />
                   </div>
                 </div>
               </div>

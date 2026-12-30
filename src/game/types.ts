@@ -1,4 +1,12 @@
-export type VehicleId = 'coupe' | 'muscle' | 'interceptor' | 'supercar' | 'roadster';
+export type VehicleId =
+  | 'coupe'
+  | 'muscle'
+  | 'jeep'
+  | 'roadster'
+  | 'pickup'
+  | 'interceptor'
+  | 'truck'
+  | 'supercar';
 export type ControlMode = 'auto' | 'keyboard' | 'joystick' | 'touch';
 export type ControlUsed = 'keyboard' | 'joystick' | 'touch';
 export type TimeOfDay = 'golden' | 'daylight' | 'dusk';
@@ -96,6 +104,21 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     defaultPaint: '#D97706',
     description: 'Heavy torque launcher built for sweeping power slides and ramming roadblocks.',
   },
+  jeep: {
+    id: 'jeep',
+    name: 'Canyon 4x4',
+    classLabel: 'Off-Road Jeep',
+    price: 18000,
+    maxSpeed: 305,
+    accel: 280,
+    handling: 2.9,
+    driftGrip: 0.93,
+    maxHealth: 185,
+    width: 31,
+    length: 56,
+    defaultPaint: '#1E6B52',
+    description: 'Boxy 4x4 with roof rack, rear spare wheel, chunky tires, and rugged corner armor.',
+  },
   roadster: {
     id: 'roadster',
     name: 'Mira Spyder',
@@ -111,6 +134,21 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     defaultPaint: '#1E6B52',
     description: 'Featherweight convertible engineered for razor-sharp downtown alley turns.',
   },
+  pickup: {
+    id: 'pickup',
+    name: 'Harbor Pickup',
+    classLabel: 'Pickup Truck',
+    price: 28000,
+    maxSpeed: 325,
+    accel: 285,
+    handling: 2.55,
+    driftGrip: 0.92,
+    maxHealth: 210,
+    width: 32,
+    length: 66,
+    defaultPaint: '#1D6B82',
+    description: 'Heavy-duty crew cab with steel bull bar and ribbed open bed built to smash roadblocks.',
+  },
   interceptor: {
     id: 'interceptor',
     name: 'Coastline Interceptor',
@@ -125,6 +163,21 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
     length: 58,
     defaultPaint: '#2A3342',
     description: 'Reinforced chassis with high ram resistance and active strobe bar on boost.',
+  },
+  truck: {
+    id: 'truck',
+    name: 'Sunline Freighter',
+    classLabel: 'Cargo Truck',
+    price: 45000,
+    maxSpeed: 265,
+    accel: 205,
+    handling: 2.1,
+    driftGrip: 0.89,
+    maxHealth: 260,
+    width: 35,
+    length: 84,
+    defaultPaint: '#D8DEE6',
+    description: 'Armored long-wheelbase hauler with dual rear axles and massive chase durability.',
   },
   supercar: {
     id: 'supercar',
@@ -143,7 +196,16 @@ export const VEHICLE_SPECS: Record<VehicleId, VehicleSpec> = {
   },
 };
 
-export const VEHICLE_ORDER: VehicleId[] = ['coupe', 'muscle', 'roadster', 'interceptor', 'supercar'];
+export const VEHICLE_ORDER: VehicleId[] = [
+  'coupe',
+  'muscle',
+  'jeep',
+  'roadster',
+  'pickup',
+  'interceptor',
+  'truck',
+  'supercar',
+];
 
 export const PAINT_SWATCHES: { name: string; hex: string; founderOnly?: boolean }[] = [
   { name: 'Sunset Crimson', hex: '#C83E2B' },

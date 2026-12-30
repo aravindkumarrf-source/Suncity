@@ -13,7 +13,16 @@ const isRenderOrProdEnv =
   process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
 const PORT = Number(process.env.PORT || (isRenderOrProdEnv ? 10000 : 3000));
 
-const VALID_VEHICLES: Set<string> = new Set(['coupe', 'muscle', 'interceptor', 'supercar', 'roadster']);
+const VALID_VEHICLES: Set<string> = new Set([
+  'coupe',
+  'muscle',
+  'jeep',
+  'roadster',
+  'pickup',
+  'interceptor',
+  'truck',
+  'supercar',
+]);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 function clampNumber(value: unknown, min: number, max: number, fallback: number): number {

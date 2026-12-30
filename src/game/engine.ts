@@ -869,6 +869,9 @@ export class SunlineEngine {
       { x: 1580, y: 1185, type: 'supercar', paint: '#E85D2A', angle: 0 },
       { x: 2140, y: 1190, type: 'muscle', paint: '#D97706', angle: Math.PI / 2 },
       { x: 1020, y: 690, type: 'coupe', paint: '#1D6B82', angle: -Math.PI / 2 },
+      { x: 1062, y: 1280, type: 'jeep', paint: '#1E6B52', angle: Math.PI / 2 },
+      { x: 2140, y: 1715, type: 'pickup', paint: '#1D6B82', angle: Math.PI / 2 },
+      { x: 2740, y: 1620, type: 'truck', paint: '#D8DEE6', angle: -Math.PI / 2 },
     ];
     parked.forEach((p, idx) => {
       const s = VEHICLE_SPECS[p.type];
@@ -895,7 +898,7 @@ export class SunlineEngine {
     });
 
     // AI Civilian traffic across roads
-    const poolTypes: VehicleId[] = ['coupe', 'muscle', 'roadster', 'coupe', 'muscle'];
+    const poolTypes: VehicleId[] = ['coupe', 'jeep', 'muscle', 'pickup', 'roadster', 'coupe', 'truck', 'jeep'];
     ROAD_Y.forEach((ry, i) => {
       for (let j = 0; j < 2; j++) {
         const dir: 1 | -1 = (i + j) % 2 === 0 ? 1 : -1;
@@ -4432,6 +4435,7 @@ export class SunlineEngine {
     const spec = VEHICLE_SPECS[type];
     const hw = spec.length / 2;
     const hh = spec.width / 2;
+    const bodyFill = hitFlash ? '#FFFFFF' : paint;
 
     ctx.save();
     ctx.translate(x, y);
@@ -4439,71 +4443,485 @@ export class SunlineEngine {
 
     // Headlight cones
     if (lightsOn) {
-      const grad = ctx.createLinearGradient(hw, 0, hw + 95, 0);
-      grad.addColorStop(0, 'rgba(255, 240, 195, 0.34)');
+      const coneLen = type === 'truck' ? 125 : type === 'supercar' ? 115 : 98;
+      const grad = ctx.createLinearGradient(hw, 0, hw + coneLen, 0);
+      grad.addColorStop(0, 'rgba(255, 240, 195, 0.36)');
       grad.addColorStop(1, 'rgba(255, 240, 195, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.moveTo(hw - 2, -hh + 3);
-      ctx.lineTo(hw + 95, -hh - 20);
-      ctx.lineTo(hw + 95, hh + 20);
+      ctx.lineTo(hw + coneLen, -hh - 22);
+      ctx.lineTo(hw + coneLen, hh + 22);
       ctx.lineTo(hw - 2, hh - 3);
       ctx.closePath();
       ctx.fill();
+
+      // Jeep roof fog-light glow
+      if (type === 'jeep') {
+        const roofGrad = ctx.createLinearGradient(6, 0, hw + 78, 0);
+        roofGrad.addColorStop(0, 'rgba(254, 240, 138, 0.22)');
+        roofGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = roofGrad;
+        ctx.beginPath();
+        ctx.moveTo(6, -hh + 4);
+        ctx.lineTo(hw + 78, -hh - 16);
+        ctx.lineTo(hw + 78, hh + 16);
+        ctx.lineTo(6, hh - 4);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Twin boost exhaust flames (behind rear bumper)
+    if (isBoosting) {
+      const flicker = 0.8 + Math.random() * 0.45;
+      const flameLen = (type === 'supercar' ? 20 : 14) * flicker;
+      const exhaustOffsets = type === 'truck' ? [-8, 8] : [-6, 6];
+      for (const ey of exhaustOffsets) {
+        const fg = ctx.createLinearGradient(-hw, ey, -hw - flameLen, ey);
+        fg.addColorStop(0, type === 'supercar' ? '#38BDF8' : '#FEF08A');
+        fg.addColorStop(0.5, '#F97316');
+        fg.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.moveTo(-hw + 1, ey - 3.2);
+        ctx.lineTo(-hw - flameLen, ey);
+        ctx.lineTo(-hw + 1, ey + 3.2);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // Contact shadow
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
     ctx.beginPath();
-    ctx.roundRect(-hw + 3, -hh + 5, spec.length, spec.width, 7);
+    ctx.roundRect(
+      -hw + 3,
+      -hh + 5,
+      spec.length + (type === 'jeep' ? 2 : 0),
+      spec.width,
+      type === 'supercar' ? 10 : type === 'truck' ? 4 : 7
+    );
     ctx.fill();
 
-    // Tires
-    ctx.fillStyle = '#11151B';
-    ctx.fillRect(hw - 15, -hh - 2, 10, 4);
-    ctx.fillRect(hw - 15, hh - 2, 10, 4);
-    ctx.fillRect(-hw + 6, -hh - 2, 10, 4);
-    ctx.fillRect(-hw + 6, hh - 2, 10, 4);
-
-    // Main body
-    ctx.fillStyle = hitFlash ? '#FFFFFF' : paint;
-    ctx.beginPath();
-    ctx.roundRect(-hw, -hh, spec.length, spec.width, type === 'supercar' ? 8 : 6);
-    ctx.fill();
-
-    // Police livery
-    if (isPolice) {
-      ctx.fillStyle = '#F1F5F9';
-      ctx.fillRect(-9, -hh + 1, 18, spec.width - 2);
+    // ---- Tires (per vehicle silhouette) ----
+    ctx.fillStyle = '#0F1318';
+    if (type === 'jeep') {
+      // Chunky protruding off-road tires
+      ctx.fillRect(hw - 16, -hh - 3.5, 12, 5.5);
+      ctx.fillRect(hw - 16, hh - 2, 12, 5.5);
+      ctx.fillRect(-hw + 5, -hh - 3.5, 12, 5.5);
+      ctx.fillRect(-hw + 5, hh - 2, 12, 5.5);
+    } else if (type === 'truck') {
+      // Front steer wheels + dual heavy rear axles
+      ctx.fillRect(hw - 17, -hh - 2.5, 12, 4.5);
+      ctx.fillRect(hw - 17, hh - 2, 12, 4.5);
+      ctx.fillRect(-hw + 22, -hh - 3, 11, 5);
+      ctx.fillRect(-hw + 22, hh - 2, 11, 5);
+      ctx.fillRect(-hw + 8, -hh - 3, 11, 5);
+      ctx.fillRect(-hw + 8, hh - 2, 11, 5);
+    } else if (type === 'pickup') {
+      ctx.fillRect(hw - 17, -hh - 2.5, 11, 4.5);
+      ctx.fillRect(hw - 17, hh - 2, 11, 4.5);
+      ctx.fillRect(-hw + 8, -hh - 2.5, 12, 4.5);
+      ctx.fillRect(-hw + 8, hh - 2, 12, 4.5);
     } else if (type === 'muscle') {
-      // Racing twin stripe
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.fillRect(-hw + 2, -3.5, spec.length - 4, 2.5);
-      ctx.fillRect(-hw + 2, 1, spec.length - 4, 2.5);
-    }
-
-    // Windshield & Cabin
-    ctx.fillStyle = '#16202C';
-    ctx.beginPath();
-    ctx.roundRect(-hw * 0.48, -hh + 4, spec.length * 0.46, spec.width - 8, 4);
-    ctx.fill();
-
-    // Roof panel (open for Roadster)
-    if (type === 'roadster') {
-      ctx.fillStyle = '#8B6244';
-      ctx.fillRect(-hw * 0.34, -hh + 6, 12, spec.width - 12);
+      // Slightly wider rear drag tires
+      ctx.fillRect(hw - 15, -hh - 2, 10, 4);
+      ctx.fillRect(hw - 15, hh - 2, 10, 4);
+      ctx.fillRect(-hw + 6, -hh - 2.8, 12, 4.8);
+      ctx.fillRect(-hw + 6, hh - 2, 12, 4.8);
     } else {
-      ctx.fillStyle = isPolice ? '#F8FAFC' : 'rgba(255,255,255,0.16)';
-      ctx.fillRect(-hw * 0.28, -hh + 5.5, spec.length * 0.24, spec.width - 11);
+      ctx.fillRect(hw - 15, -hh - 2, 10, 4);
+      ctx.fillRect(hw - 15, hh - 2, 10, 4);
+      ctx.fillRect(-hw + 6, -hh - 2, 10, 4);
+      ctx.fillRect(-hw + 6, hh - 2, 10, 4);
     }
 
-    // Headlights & Taillights
-    ctx.fillStyle = '#FEF08A';
-    ctx.fillRect(hw - 3, -hh + 3, 3, 6);
-    ctx.fillRect(hw - 3, hh - 9, 3, 6);
-    ctx.fillStyle = '#EF4444';
-    ctx.fillRect(-hw, -hh + 3, 3, 6);
-    ctx.fillRect(-hw, hh - 9, 3, 6);
+    // ---- Bespoke Chassis & Surface Details ----
+    if (type === 'truck') {
+      // Dark steel chassis rails connecting cab & cargo box
+      ctx.fillStyle = '#1E2530';
+      ctx.fillRect(-hw + 6, -hh + 6, spec.length - 18, spec.width - 12);
+
+      // Rear ribbed aluminum/white cargo box (huge recognizable silhouette)
+      ctx.fillStyle = hitFlash ? '#FFFFFF' : '#E2E8F0';
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, spec.length * 0.72, spec.width, 3);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-hw + 1, -hh + 1, spec.length * 0.72 - 2, spec.width - 2);
+      // Roof panel ribs
+      ctx.fillStyle = 'rgba(100, 116, 139, 0.22)';
+      for (let rx = -hw + 8; rx < -hw + spec.length * 0.72 - 6; rx += 9) {
+        ctx.fillRect(rx, -hh + 3, 2, spec.width - 6);
+      }
+      // Subtle side accent stripe in selected paint
+      ctx.fillStyle = bodyFill;
+      ctx.fillRect(-hw + 4, -hh + 1, spec.length * 0.64, 2.5);
+      ctx.fillRect(-hw + 4, hh - 3.5, spec.length * 0.64, 2.5);
+
+      // Front flat-nose painted cab
+      const cabX = hw - 22;
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.roundRect(cabX, -hh + 2, 22, spec.width - 4, 4);
+      ctx.fill();
+      // Wide truck windshield
+      ctx.fillStyle = '#13202E';
+      ctx.beginPath();
+      ctx.roundRect(cabX + 12, -hh + 5, 7, spec.width - 10, 2);
+      ctx.fill();
+      // Roof fairing highlight & amber clearance lights
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(cabX + 2, -hh + 6, 8, spec.width - 12);
+      ctx.fillStyle = '#F59E0B';
+      for (const cy of [-9, -3, 3, 9]) {
+        ctx.fillRect(cabX + 11, cy - 1, 2, 2);
+      }
+      // Wide side mirrors
+      ctx.fillStyle = '#1E2530';
+      ctx.fillRect(cabX + 13, -hh - 2.5, 4, 4);
+      ctx.fillRect(cabX + 13, hh - 1.5, 4, 4);
+      // Chrome front grille
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(hw - 1.5, -hh + 7, 2, spec.width - 14);
+      // Taillights
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 3, 2.5, 6);
+      ctx.fillRect(-hw, hh - 9, 2.5, 6);
+      // Headlights
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(hw - 2.5, -hh + 3.5, 2.5, 5.5);
+      ctx.fillRect(hw - 2.5, hh - 9, 2.5, 5.5);
+    } else if (type === 'pickup') {
+      // Crew cab + recessed open cargo bed
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, spec.length, spec.width, 5);
+      ctx.fill();
+
+      // Open dark ribbed cargo bed at rear
+      ctx.fillStyle = '#1C222B';
+      ctx.beginPath();
+      ctx.roundRect(-hw + 3, -hh + 4, spec.length * 0.44, spec.width - 8, 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      for (let by = -hh + 7; by <= hh - 8; by += 4.5) {
+        ctx.fillRect(-hw + 5, by, spec.length * 0.44 - 4, 1.5);
+      }
+      // Chrome tailgate trim & bed side rails
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+      ctx.fillRect(-hw + 3, -hh + 2, spec.length * 0.43, 1.8);
+      ctx.fillRect(-hw + 3, hh - 3.8, spec.length * 0.43, 1.8);
+
+      // Front crew cabin & windshield
+      ctx.fillStyle = '#15202C';
+      ctx.beginPath();
+      ctx.roundRect(-2, -hh + 3.5, 19, spec.width - 7, 3);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(0, -hh + 5, 11, spec.width - 10);
+
+      // Hood power dome crease
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(19, -hh + 6, spec.length * 0.16, 1.5);
+      ctx.fillRect(19, hh - 7.5, spec.length * 0.16, 1.5);
+
+      // Side mirrors
+      ctx.fillStyle = '#11151B';
+      ctx.fillRect(12, -hh - 2.5, 4, 3);
+      ctx.fillRect(12, hh - 0.5, 4, 3);
+
+      // Heavy front steel bull bar
+      ctx.fillStyle = '#94A3B8';
+      ctx.fillRect(hw - 1.5, -hh + 5, 3, spec.width - 10);
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(hw + 0.5, -9, 2, 18);
+
+      // Headlights & Taillights
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(hw - 3, -hh + 2.5, 3, 6);
+      ctx.fillRect(hw - 3, hh - 8.5, 3, 6);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 2.5, 2.8, 6.5);
+      ctx.fillRect(-hw, hh - 9, 2.8, 6.5);
+    } else if (type === 'jeep') {
+      // Boxy armored 4x4 silhouette with flared fender arches
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, spec.length, spec.width, 3);
+      ctx.fill();
+
+      // Matte black fender flares around all 4 wheels
+      ctx.fillStyle = '#1B2129';
+      ctx.fillRect(hw - 17, -hh - 1.2, 14, 2.8);
+      ctx.fillRect(hw - 17, hh - 1.6, 14, 2.8);
+      ctx.fillRect(-hw + 4, -hh - 1.2, 14, 2.8);
+      ctx.fillRect(-hw + 4, hh - 1.6, 14, 2.8);
+
+      // Rugged black cabin hardtop + front windshield
+      ctx.fillStyle = '#161C24';
+      ctx.beginPath();
+      ctx.roundRect(-hw + 4, -hh + 3, spec.length * 0.62, spec.width - 6, 3);
+      ctx.fill();
+      // Roof rack cage & twin crossbars
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-hw + 7, -hh + 5.5, spec.length * 0.44, spec.width - 11);
+      ctx.beginPath();
+      ctx.moveTo(-12, -hh + 5.5);
+      ctx.lineTo(-12, hh - 5.5);
+      ctx.moveTo(-2, -hh + 5.5);
+      ctx.lineTo(-2, hh - 5.5);
+      ctx.stroke();
+
+      // Roof LED fog-light bar
+      ctx.fillStyle = lightsOn ? '#FEF08A' : '#CBD5E1';
+      ctx.fillRect(8, -hh + 6, 2.5, spec.width - 12);
+
+      // Front hood vents & grille slats
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(14, -6, 6, 3);
+      ctx.fillRect(14, 3, 6, 3);
+      // Front winch bumper
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(hw - 1, -hh + 4, 3, spec.width - 8);
+
+      // Rear-mounted full-size spare tire
+      ctx.fillStyle = '#11151B';
+      ctx.beginPath();
+      ctx.roundRect(-hw - 4.5, -7, 5, 14, 2);
+      ctx.fill();
+      ctx.fillStyle = '#64748B';
+      ctx.fillRect(-hw - 3, -3.5, 2, 7);
+
+      // Side mirrors
+      ctx.fillStyle = '#11151B';
+      ctx.fillRect(10, -hh - 2.5, 3.5, 2.8);
+      ctx.fillRect(10, hh - 0.3, 3.5, 2.8);
+
+      // Round off-road headlights & square taillights
+      ctx.fillStyle = '#FEF08A';
+      ctx.beginPath();
+      ctx.arc(hw - 2.5, -hh + 6, 2.8, 0, Math.PI * 2);
+      ctx.arc(hw - 2.5, hh - 6, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 3, 2.5, 5);
+      ctx.fillRect(-hw, hh - 8, 2.5, 5);
+    } else if (type === 'supercar') {
+      // Sculpted wedge hypercar body with wide rear haunches
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.moveTo(hw, -hh * 0.42);
+      ctx.quadraticCurveTo(hw + 2, 0, hw, hh * 0.42);
+      ctx.lineTo(hw - 10, hh * 0.92);
+      ctx.lineTo(2, hh * 0.88);
+      ctx.lineTo(-8, hh);
+      ctx.lineTo(-hw + 2, hh);
+      ctx.lineTo(-hw, hh * 0.8);
+      ctx.lineTo(-hw, -hh * 0.8);
+      ctx.lineTo(-hw + 2, -hh);
+      ctx.lineTo(-8, -hh);
+      ctx.lineTo(2, -hh * 0.88);
+      ctx.lineTo(hw - 10, -hh * 0.92);
+      ctx.closePath();
+      ctx.fill();
+
+      // Side aero intakes
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.72)';
+      ctx.beginPath();
+      ctx.moveTo(4, -hh + 1.2);
+      ctx.lineTo(-9, -hh + 1.2);
+      ctx.lineTo(-7, -hh + 4.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(4, hh - 1.2);
+      ctx.lineTo(-9, hh - 1.2);
+      ctx.lineTo(-7, hh - 4.8);
+      ctx.closePath();
+      ctx.fill();
+
+      // Teardrop glass canopy
+      ctx.fillStyle = '#111A24';
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 15, hh - 5.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Glass reflection highlight
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(5, -2.2, 8, 2.2, -0.1, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rear glass engine bay with V12 louvers
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.roundRect(-hw + 6, -6.5, 13, 13, 2);
+      ctx.fill();
+      ctx.fillStyle = '#E5A93B';
+      ctx.fillRect(-hw + 9, -4.2, 7, 1.8);
+      ctx.fillRect(-hw + 9, 2.4, 7, 1.8);
+
+      // Sharp carbon rear GT wing
+      ctx.fillStyle = '#0F141B';
+      ctx.fillRect(-hw - 1, -hh - 1.2, 4.5, spec.width + 2.4);
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.fillRect(-hw - 0.5, -hh + 1, 1.4, spec.width - 2);
+
+      // Sharp angled LED headlights & laser taillight bar
+      ctx.fillStyle = '#E0F2FE';
+      ctx.fillRect(hw - 6, -hh + 4, 5, 2.5);
+      ctx.fillRect(hw - 6, hh - 6.5, 5, 2.5);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw + 0.5, -hh + 3, 2, spec.width - 6);
+    } else if (type === 'roadster') {
+      // Sleek open-top convertible with curved fenders
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.moveTo(hw, -hh * 0.55);
+      ctx.quadraticCurveTo(hw + 1, 0, hw, hh * 0.55);
+      ctx.lineTo(hw - 8, hh);
+      ctx.lineTo(-hw + 6, hh);
+      ctx.quadraticCurveTo(-hw, hh, -hw, hh * 0.5);
+      ctx.lineTo(-hw, -hh * 0.5);
+      ctx.quadraticCurveTo(-hw, -hh, -hw + 6, -hh);
+      ctx.lineTo(hw - 8, -hh);
+      ctx.closePath();
+      ctx.fill();
+
+      // Open dark cockpit interior
+      ctx.fillStyle = '#18202A';
+      ctx.beginPath();
+      ctx.roundRect(-hw + 8, -hh + 4, 21, spec.width - 8, 4);
+      ctx.fill();
+      // Twin tan leather bucket seats
+      ctx.fillStyle = '#A67247';
+      ctx.beginPath();
+      ctx.roundRect(-hw + 11, -hh + 5.5, 8.5, 6.8, 2);
+      ctx.roundRect(-hw + 11, hh - 12.3, 8.5, 6.8, 2);
+      ctx.fill();
+      // Roll hoops behind headrests
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(-hw + 9.5, -5, 2.4, 0, Math.PI * 2);
+      ctx.arc(-hw + 9.5, 5, 2.4, 0, Math.PI * 2);
+      ctx.stroke();
+      // Slim curved glass windshield
+      ctx.fillStyle = '#38BDF8';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(3, -hh + 4.5, 4, spec.width - 9);
+      ctx.globalAlpha = 1;
+      // Side mirrors
+      ctx.fillStyle = bodyFill;
+      ctx.fillRect(4, -hh - 2.2, 3.2, 2.5);
+      ctx.fillRect(4, hh - 0.3, 3.2, 2.5);
+      // Small lip spoiler
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+      ctx.fillRect(-hw + 1, -hh + 5, 2.5, spec.width - 10);
+      // Lights
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(hw - 4, -hh + 3, 3.5, 4.5);
+      ctx.fillRect(hw - 4, hh - 7.5, 3.5, 4.5);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 3, 2.5, 5.5);
+      ctx.fillRect(-hw, hh - 8.5, 2.5, 5.5);
+    } else if (type === 'muscle') {
+      // Wide-shouldered classic muscle body
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      ctx.roundRect(-hw, -hh, spec.length, spec.width, 5);
+      ctx.fill();
+      // Twin bold racing stripes
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+      ctx.fillRect(-hw + 2, -4.2, spec.length - 4, 2.8);
+      ctx.fillRect(-hw + 2, 1.4, spec.length - 4, 2.8);
+      // Raised chrome hood blower / scoop
+      ctx.fillStyle = '#1E2530';
+      ctx.fillRect(hw - 19, -4.5, 11, 9);
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillRect(hw - 11, -3.6, 3.2, 7.2);
+      // Cabin & angled fastback glass
+      ctx.fillStyle = '#141D28';
+      ctx.beginPath();
+      ctx.roundRect(-hw * 0.62, -hh + 4, spec.length * 0.48, spec.width - 8, 3);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(-hw * 0.36, -hh + 5.5, spec.length * 0.24, spec.width - 11);
+      // Ducktail rear spoiler
+      ctx.fillStyle = '#11151B';
+      ctx.fillRect(-hw, -hh + 1.5, 3.2, spec.width - 3);
+      // Quad round headlights & triple tail slats
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(hw - 3, -hh + 3, 3, 5.5);
+      ctx.fillRect(hw - 3, hh - 8.5, 3, 5.5);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 2.5, 2.6, 7);
+      ctx.fillRect(-hw, hh - 9.5, 2.6, 7);
+    } else {
+      // Solstice GT (coupe) & Coastline Interceptor (pursuit sedan)
+      ctx.fillStyle = bodyFill;
+      ctx.beginPath();
+      if (isPolice) {
+        ctx.roundRect(-hw, -hh, spec.length, spec.width, 5);
+      } else {
+        // Tapered sports coupe silhouette
+        ctx.moveTo(hw, -hh * 0.65);
+        ctx.quadraticCurveTo(hw + 1.5, 0, hw, hh * 0.65);
+        ctx.lineTo(hw - 9, hh);
+        ctx.lineTo(-hw + 4, hh);
+        ctx.quadraticCurveTo(-hw, hh, -hw, hh * 0.72);
+        ctx.lineTo(-hw, -hh * 0.72);
+        ctx.quadraticCurveTo(-hw, -hh, -hw + 4, -hh);
+        ctx.lineTo(hw - 9, -hh);
+        ctx.closePath();
+      }
+      ctx.fill();
+
+      if (isPolice) {
+        // Classic white doors/roof pursuit livery
+        ctx.fillStyle = '#F1F5F9';
+        ctx.fillRect(-10, -hh + 1, 20, spec.width - 2);
+        // Heavy front pursuit push bumper
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(hw - 0.5, -hh + 4, 3.5, spec.width - 8);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(hw + 1.5, -7.5, 2, 15);
+      } else {
+        // Twin subtle hood aero vents
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.fillRect(hw - 17, -hh + 6, 7, 2.5);
+        ctx.fillRect(hw - 17, hh - 8.5, 7, 2.5);
+      }
+
+      // Cabin & windshield
+      ctx.fillStyle = '#151F2B';
+      ctx.beginPath();
+      ctx.roundRect(-hw * 0.52, -hh + 4, spec.length * 0.48, spec.width - 8, 4);
+      ctx.fill();
+      ctx.fillStyle = isPolice ? '#F8FAFC' : 'rgba(255,255,255,0.18)';
+      ctx.fillRect(-hw * 0.28, -hh + 5.5, spec.length * 0.24, spec.width - 11);
+
+      // Side mirrors
+      ctx.fillStyle = isPolice ? '#0F172A' : bodyFill;
+      ctx.fillRect(5, -hh - 2.3, 3.5, 2.5);
+      ctx.fillRect(5, hh - 0.2, 3.5, 2.5);
+
+      // Sleek rear lip spoiler
+      ctx.fillStyle = '#11151B';
+      ctx.fillRect(-hw + 0.5, -hh + 3, 3, spec.width - 6);
+
+      // Headlights & Taillights
+      ctx.fillStyle = '#FEF08A';
+      ctx.fillRect(hw - 3.5, -hh + 3, 3.2, 5.5);
+      ctx.fillRect(hw - 3.5, hh - 8.5, 3.2, 5.5);
+      ctx.fillStyle = '#EF4444';
+      ctx.fillRect(-hw, -hh + 3, 2.8, 6);
+      ctx.fillRect(-hw, hh - 9, 2.8, 6);
+    }
 
     // Police flashing roof lightbar
     if (isPolice && (this.wanted > 0 || isBoosting)) {
@@ -4515,7 +4933,7 @@ export class SunlineEngine {
 
       ctx.fillStyle = redOn ? 'rgba(239,68,68,0.28)' : 'rgba(59,130,246,0.28)';
       ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.arc(0, 0, 28, 0, Math.PI * 2);
       ctx.fill();
     }
 

@@ -202,9 +202,12 @@ const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const VALID_VEHICLES: Set<VehicleId> = new Set([
   'coupe',
   'muscle',
-  'interceptor',
-  'supercar',
+  'jeep',
   'roadster',
+  'pickup',
+  'interceptor',
+  'truck',
+  'supercar',
 ]);
 const VALID_CONTROL_MODES: Set<ControlMode> = new Set(['auto', 'keyboard', 'joystick', 'touch']);
 
@@ -235,7 +238,7 @@ function sanitizeUnlocked(list: unknown): VehicleId[] {
     }
   }
   if (unique.size === 0) unique.add('coupe');
-  return Array.from(unique).slice(0, 5);
+  return Array.from(unique).slice(0, 8);
 }
 
 export const googleProvider = new GoogleAuthProvider();

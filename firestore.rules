@@ -37,7 +37,7 @@ service cloud.firestore {
     }
 
     function isValidVehicle(v) {
-      return v is string && v in ['coupe', 'muscle', 'interceptor', 'supercar', 'roadster'];
+      return v is string && v in ['coupe', 'muscle', 'jeep', 'roadster', 'pickup', 'interceptor', 'truck', 'supercar'];
     }
 
     function isValidControlMode(m) {
@@ -55,9 +55,9 @@ service cloud.firestore {
     function isValidUnlockedVehicles(list) {
       return list is list
         && list.size() >= 1
-        && list.size() <= 5
+        && list.size() <= 8
         && list[0] is string
-        && list.hasOnly(['coupe', 'muscle', 'interceptor', 'supercar', 'roadster']);
+        && list.hasOnly(['coupe', 'muscle', 'jeep', 'roadster', 'pickup', 'interceptor', 'truck', 'supercar']);
     }
 
     function isValidPhotoUrl(data) {

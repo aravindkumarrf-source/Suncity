@@ -62,7 +62,7 @@
         "selectedVehicle": {
           "type": "string",
           "description": "Active vehicle chassis in the player garage.",
-          "enum": ["coupe", "muscle", "interceptor", "supercar", "roadster"]
+          "enum": ["coupe", "muscle", "jeep", "roadster", "pickup", "interceptor", "truck", "supercar"]
         },
         "selectedPaint": {
           "type": "string",
@@ -290,7 +290,7 @@
         "vehicle": {
           "type": "string",
           "description": "Primary vehicle driven.",
-          "enum": ["coupe", "muscle", "interceptor", "supercar", "roadster"]
+          "enum": ["coupe", "muscle", "jeep", "roadster", "pickup", "interceptor", "truck", "supercar"]
         },
         "controlUsed": {
           "type": "string",
